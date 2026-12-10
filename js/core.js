@@ -1,0 +1,290 @@
+import { createClient } from './vendor/supabase.js'; // @supabase/supabase-js 2.120.0, bundled so event day has no CDN dependency
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+
+export const configured = !SUPABASE_URL.includes('YOUR-PROJECT');
+export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true },
+  realtime: { params: { eventsPerSecond: 20 } },
+});
+
+// ---------------------------------------------------------------------------
+// Course definition. seq 1..8 = S1 R1 S2 R2 S3 R3 S4 R4.
+// ---------------------------------------------------------------------------
+export const STATIONS = ['Burpee Broad Jumps', 'Weighted Lunges', "Farmer's Carry", 'Spider-Man Crawl'];
+export const SEQS = [1, 2, 3, 4, 5, 6, 7, 8].map((seq) => {
+  const n = Math.ceil(seq / 2);
+  const run = seq % 2 === 0;
+  return { seq, n, run, short: run ? `R${n}` : `S${n}`, name: run ? `1 km Run ${n}` : STATIONS[n - 1], posts: run ? [`R${n}`] : [`A${n}`, `B${n}`] };
+});
+export const POSTS = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'R1', 'R2', 'R3', 'R4'];
+export const seqForPost = (p) => (p[0] === 'R' ? +p[1] * 2 : +p[1] * 2 - 1);
+export const CATS = { men: 'Men', women: 'Women', mixed: 'Mixed' };
+
+// ---------------------------------------------------------------------------
+// Server clock. Every timestamp is written by the database (now()); screens only
+// display server time differences, corrected for this device's clock offset.
+// ---------------------------------------------------------------------------
+let offset = 0;
+export const now = () => Date.now() + offset;
+export async function syncClock() {
+  let best = null;
+  for (let i = 0; i < 3; i++) {
+    const t0 = Date.now();
+    const { data, error } = await sb.rpc('server_now');
+    const t1 = Date.now();
+    if (error) continue;
+    const rtt = t1 - t0;
+    if (!best || rtt < best.rtt) best = { rtt, off: new Date(data).getTime() - (t0 + rtt / 2) };
+  }
+  if (best) offset = best.off;
+  return best;
+}
+export function setOffsetFromServer(serverIso, t0, t1) {
+  offset = new Date(serverIso).getTime() - (t0 + (t1 - t0) / 2);
+}
+
+// ---------------------------------------------------------------------------
+// Timing maths (shared by every screen, so they always agree).
+// ---------------------------------------------------------------------------
+const ms = (iso) => (iso ? new Date(iso).getTime() : null);
+function overlap(pauses, from, to, t) {
+  let sum = 0;
+  for (const p of pauses) {
+    const a = Math.max(ms(p.paused_at), from);
+    const b = Math.min(p.resumed_at ? ms(p.resumed_at) : t, to);
+    if (b > a) sum += b - a;
+  }
+  return sum;
+}
+
+export function computeTeam(team, segs = [], pauses = [], pens = [], t = now()) {
+  const s = [...segs].sort((a, b) => a.seq - b.seq);
+  const ps = [...pauses].sort((a, b) => ms(a.paused_at) - ms(b.paused_at));
+  const activePens = pens.filter((p) => !p.deleted_at);
+  const openPause = ps.find((p) => !p.resumed_at) || null;
+  const first = s.find((x) => x.seq === 1);
+  const last = s[s.length - 1];
+  const finishSeg = s.find((x) => x.seq === 8 && x.ended_at);
+  const raceStart = first ? ms(first.started_at) : null;
+  const finish = finishSeg ? ms(finishSeg.ended_at) : null;
+  const end = finish ?? t;
+  const current = s.find((x) => !x.ended_at) || null;
+
+  const parentMs = raceStart ? Math.max(0, end - raceStart - overlap(ps, raceStart, end, t)) : 0;
+  const pausedMs = raceStart ? overlap(ps, raceStart, end, t) : 0;
+  const segTimes = {};
+  for (const x of s) {
+    const a = ms(x.started_at);
+    const b = x.ended_at ? ms(x.ended_at) : t;
+    segTimes[x.seq] = { ms: Math.max(0, b - a - overlap(ps, a, b, t)), live: !x.ended_at, post: x.post, seg: x };
+  }
+  // Transition = time between the end of one segment and the start of the next.
+  const transitions = {};
+  for (let i = 1; i <= 7; i++) {
+    const a = s.find((x) => x.seq === i);
+    if (!a || !a.ended_at) continue;
+    const b = s.find((x) => x.seq === i + 1);
+    const from = ms(a.ended_at);
+    const to = b ? ms(b.started_at) : finish ?? t;
+    transitions[i] = { ms: Math.max(0, to - from - overlap(ps, from, to, t)), live: !b };
+  }
+  const penaltySec = activePens.reduce((acc, p) => acc + Number(p.seconds), 0);
+  let status = 'waiting';
+  if (finish) status = 'finished';
+  else if (current) status = 'on';
+  else if (raceStart) status = 'transition';
+  const nextSeq = finish ? null : current ? current.seq : (last ? last.seq + 1 : 1);
+  return {
+    team, segs: s, pauses: ps, pens: activePens, status, current, openPause, raceStart, finish,
+    parentMs, pausedMs, segTimes, transitions, penaltySec, totalMs: parentMs + penaltySec * 1000,
+    nextSeq, doneCount: s.filter((x) => x.ended_at).length, dq: !!team?.dq,
+  };
+}
+
+export function fmt(msv, { tenths = true } = {}) {
+  if (msv == null || isNaN(msv)) return '--:--';
+  const neg = msv < 0;
+  msv = Math.abs(msv);
+  const h = Math.floor(msv / 3600000);
+  const m = Math.floor((msv % 3600000) / 60000);
+  const s = Math.floor((msv % 60000) / 1000);
+  const d = Math.floor((msv % 1000) / 100);
+  const mm = h ? String(m).padStart(2, '0') : String(m);
+  const base = `${h ? h + ':' : ''}${mm}:${String(s).padStart(2, '0')}`;
+  return (neg ? '-' : '') + base + (tenths ? `.${d}` : '');
+}
+export const fmtClock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
+export const segLabel = (seq) => (seq ? SEQS[seq - 1].short : '—');
+
+// ---------------------------------------------------------------------------
+// Auth. Volunteers sign in with a username; it maps to a hidden email.
+// ---------------------------------------------------------------------------
+export const usernameToEmail = (u) => (u.includes('@') ? u.trim() : `${u.trim().toLowerCase()}@gyrox.app`);
+export async function signIn(username, password) {
+  const { error } = await sb.auth.signInWithPassword({ email: usernameToEmail(username), password });
+  if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Wrong username or password' : error.message);
+}
+export async function signOut() { await sb.auth.signOut(); location.reload(); }
+export async function getProfile() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return null;
+  const { data } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Live data store: initial load + realtime changes + periodic safety reload.
+// ---------------------------------------------------------------------------
+export function createStore({ onChange, withProfiles = true } = {}) {
+  const st = { teams: new Map(), segments: new Map(), pauses: new Map(), penalties: new Map(), profiles: new Map(), connected: false };
+  let pending = null;
+  const notify = () => { clearTimeout(pending); pending = setTimeout(() => onChange?.(st), 60); };
+
+  async function loadAll() {
+    const qs = [
+      sb.from('teams').select('*'), sb.from('segments').select('*'),
+      sb.from('pauses').select('*'), sb.from('penalties').select('*'),
+    ];
+    if (withProfiles) qs.push(sb.from('profiles').select('id,username,full_name,role,active,created_at'));
+    const res = await Promise.all(qs);
+    const err = res.find((r) => r.error);
+    if (err) throw err.error;
+    const keys = ['teams', 'segments', 'pauses', 'penalties', 'profiles'];
+    res.forEach((r, i) => { st[keys[i]] = new Map(r.data.map((x) => [x.id, x])); });
+    notify();
+  }
+
+  const ch = sb.channel('gyrox-live');
+  for (const table of ['teams', 'segments', 'pauses', 'penalties', ...(withProfiles ? ['profiles'] : [])]) {
+    ch.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => {
+      if (p.eventType === 'DELETE') st[table].delete(p.old.id);
+      else st[table].set(p.new.id, p.new);
+      notify();
+    });
+  }
+  ch.subscribe((status) => {
+    const was = st.connected;
+    st.connected = status === 'SUBSCRIBED';
+    if (st.connected && !was) loadAll().catch(() => {});
+    notify();
+  });
+
+  setInterval(() => loadAll().catch(() => {}), 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadAll().catch(() => {}); syncClock(); } });
+  setInterval(syncClock, 5 * 60000);
+
+  st.loadAll = loadAll;
+  st.teamByCode = (code) => [...st.teams.values()].find((t) => t.code === code.trim().toUpperCase());
+  st.view = (team, t) => computeTeam(
+    team,
+    [...st.segments.values()].filter((x) => x.team_id === team.id),
+    [...st.pauses.values()].filter((x) => x.team_id === team.id),
+    [...st.penalties.values()].filter((x) => x.team_id === team.id),
+    t,
+  );
+  st.views = (t = now()) => [...st.teams.values()].map((tm) => st.view(tm, t));
+  st.name = (id) => { const p = st.profiles.get(id); return p ? (p.full_name || p.username) : (id ? '…' + String(id).slice(-4) : '—'); };
+  return st;
+}
+
+// Rank finished, non-DQ teams by total (parent time + penalties).
+export function rankViews(views, { cat = 'all', day = 'all' } = {}) {
+  const f = views.filter((v) => (cat === 'all' || v.team.category === cat) && (day === 'all' || String(v.team.day) === String(day)));
+  const finished = f.filter((v) => v.status === 'finished' && !v.dq).sort((a, b) => a.totalMs - b.totalMs);
+  const onCourse = f.filter((v) => (v.status === 'on' || v.status === 'transition') && !v.dq)
+    .sort((a, b) => b.doneCount - a.doneCount || a.parentMs - b.parentMs);
+  const dq = f.filter((v) => v.dq);
+  const waiting = f.filter((v) => v.status === 'waiting' && !v.dq);
+  return { finished, onCourse, dq, waiting };
+}
+
+// ---------------------------------------------------------------------------
+// Small UI helpers
+// ---------------------------------------------------------------------------
+export const $ = (sel, el = document) => el.querySelector(sel);
+export const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export function toast(msg, err = false) {
+  let box = $('#toasts');
+  if (!box) { box = document.createElement('div'); box.id = 'toasts'; document.body.append(box); }
+  const el = document.createElement('div');
+  el.className = 'toast' + (err ? ' err' : '');
+  el.textContent = msg;
+  box.append(el);
+  if (navigator.vibrate) navigator.vibrate(err ? [80, 60, 80] : 40);
+  setTimeout(() => el.remove(), err ? 6000 : 3000);
+}
+
+export function errMsg(e) {
+  return (e?.message || String(e)).replace(/^.*?ERROR:\s*/, '');
+}
+
+export function modal(html, { onMount } = {}) {
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = `<div class="modal">${html}</div>`;
+  const close = () => back.remove();
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  document.body.append(back);
+  back.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+  onMount?.(back.firstElementChild, close);
+  return close;
+}
+
+export function prompt2({ title, fields, submit = 'Save', danger = false }) {
+  return new Promise((resolve) => {
+    const html = `<h3 class="display" style="margin-bottom:14px">${esc(title)}</h3>
+      <form class="stack">${fields.map((f) => `<label class="f"><span class="label">${esc(f.label)}</span>
+        ${f.type === 'select'
+          ? `<select name="${f.name}">${f.options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(f.value ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+          : `<input name="${f.name}" type="${f.type || 'text'}" ${f.step ? `step="${f.step}"` : ''} ${f.required === false ? '' : 'required'} value="${esc(f.value ?? '')}" placeholder="${esc(f.placeholder || '')}" ${f.inputmode ? `inputmode="${f.inputmode}"` : ''} autocomplete="off">`}
+        </label>`).join('')}
+        <div class="btns"><button type="button" data-close class="ghost">Cancel</button><button class="${danger ? 'danger' : 'primary'}">${esc(submit)}</button></div>
+      </form>`;
+    let done = false;
+    const close = modal(html, {
+      onMount(el, closeFn) {
+        const form = el.querySelector('form');
+        el.querySelector('input,select')?.focus();
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          done = true;
+          resolve(Object.fromEntries(new FormData(form)));
+          closeFn();
+        });
+        el.querySelector('[data-close]').addEventListener('click', () => { if (!done) resolve(null); });
+      },
+    });
+    void close;
+  });
+}
+
+export function brandBar(right = '') {
+  return `<a class="brand" href="./">GYRO<b>X</b></a><span class="spacer"></span>${right}`;
+}
+
+export function notConfiguredHtml() {
+  return `<div class="panel"><h2 class="display">Setup needed</h2><p class="muted mono">Add your Supabase URL and key in <b>js/config.js</b>. See SETUP.md.</p></div>`;
+}
+
+export function loginForm(el, onDone, { title = 'Volunteer sign in' } = {}) {
+  el.innerHTML = `<div class="panel"><div class="label lime">GYROX · The Health Club</div>
+    <h2 class="display" style="margin:8px 0 16px">${esc(title)}</h2>
+    <form class="stack" id="lf">
+      <label class="f"><span class="label">Username</span><input name="u" autocomplete="username" autocapitalize="none" required></label>
+      <label class="f"><span class="label">Password</span><input name="p" type="password" autocomplete="current-password" required></label>
+      <button class="primary big">Sign in</button>
+    </form></div>`;
+  $('#lf', el).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    try { await signIn(fd.get('u'), fd.get('p')); onDone(); } catch (er) { toast(errMsg(er), true); btn.disabled = false; }
+  });
+}
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}

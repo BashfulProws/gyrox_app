@@ -1,0 +1,80 @@
+import { sb, configured, notConfiguredHtml, computeTeam, setOffsetFromServer, now, SEQS, CATS, fmt, fmtClock, $, esc, brandBar, errMsg } from './core.js';
+
+const app = $('#app');
+$('#bar').innerHTML = brandBar('<span class="chip">Team view</span>');
+let code = new URLSearchParams(location.search).get('code') || localStorage.getItem('gyrox.mycode') || '';
+let data = null;
+let timer = null;
+
+function form() {
+  app.innerHTML = `<div class="panel"><div class="label lime">GYROX · Your team</div>
+    <h2 class="display" style="margin:8px 0 6px">Check your timings</h2>
+    <p class="muted mono" style="font-size:13px">Enter the 4-character code on your team slip.</p>
+    <form id="f" class="stack" style="margin-top:14px">
+      <input id="c" class="code" maxlength="6" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(code)}">
+      <button class="primary big">Show my timings</button>
+    </form></div>`;
+  $('#f').addEventListener('submit', (e) => { e.preventDefault(); code = $('#c').value.trim().toUpperCase(); if (code) load(true); });
+}
+
+async function load(first = false) {
+  const t0 = Date.now();
+  const { data: d, error } = await sb.rpc('team_public', { p_code: code });
+  const t1 = Date.now();
+  if (error) { if (first) { form(); app.insertAdjacentHTML('beforeend', `<p class="red mono">${esc(errMsg(error))}</p>`); } return; }
+  if (!d) { if (first) { form(); app.insertAdjacentHTML('beforeend', `<p class="red mono">No team with code ${esc(code)}.</p>`); } return; }
+  setOffsetFromServer(d.server_now, t0, t1);
+  data = d;
+  localStorage.setItem('gyrox.mycode', code);
+  history.replaceState(null, '', `?code=${code}`);
+  draw();
+  if (!timer) { timer = setInterval(tick, 200); setInterval(() => load(), 5000); }
+}
+
+function draw() {
+  if (!data) return;
+  const v = computeTeam(data.team, data.segments, data.pauses, data.penalties, now());
+  const tm = data.team;
+  const statusLine = tm.dq ? `<span class="chip red">Disqualified</span>`
+    : v.openPause ? '<span class="chip amber pulse">Paused by referee</span>'
+    : v.status === 'finished' ? '<span class="chip cyan">Finished</span>'
+    : v.status === 'on' ? `<span class="chip lime">On ${SEQS[v.current.seq - 1].short} · ${esc(SEQS[v.current.seq - 1].name)}</span>`
+    : v.status === 'transition' ? `<span class="chip">Head to ${SEQS[v.nextSeq - 1].short}</span>` : '<span class="chip">Not started</span>';
+  const rows = SEQS.map((s) => {
+    const st = v.segTimes[s.seq];
+    const tr = v.transitions[s.seq];
+    return `<tr><td><span class="display">${s.short}</span> <span class="muted">${esc(s.name)}</span>${st ? ` <span class="muted mono" style="font-size:11px">${st.post}</span>` : ''}</td>
+      <td class="num ${st?.live ? 'lime' : ''}" ${st?.live ? 'id="tl"' : ''}>${st ? fmt(st.ms) : '—'}</td></tr>
+      ${tr && s.seq < 8 ? `<tr><td class="muted" style="padding-left:18px;font-size:12px">↳ transition</td><td class="num muted" style="font-size:12px">${fmt(tr.ms)}</td></tr>` : ''}`;
+  }).join('');
+  app.innerHTML = `
+    <div class="panel">
+      <div class="row between"><div><div class="label lime">${CATS[tm.category]} · Day ${tm.day}</div>
+        <h2 class="display" style="margin-top:6px">${esc(tm.name)}</h2><div class="mono muted" style="font-size:12px;margin-top:4px">${esc(tm.members || '')}</div></div>
+        <div class="display lime" style="font-size:30px">${esc(tm.code)}</div></div>
+      <div style="margin-top:12px">${statusLine}</div>
+      <div class="timers">
+        <div class="timer parent ${v.openPause ? 'paused' : ''}"><div class="label">Race time</div><div class="t" id="tp">${fmt(v.parentMs)}</div></div>
+        <div class="timer"><div class="label">With penalties</div><div class="t" id="tt">${fmt(v.totalMs)}</div></div>
+      </div>
+      ${tm.dq && tm.dq_reason ? `<p class="red mono">${esc(tm.dq_reason)}</p>` : ''}
+      ${v.pausedMs ? `<div class="mono muted" style="font-size:12px">Paused time not counted: ${fmt(v.pausedMs)}</div>` : ''}
+    </div>
+    <div class="panel plain"><h3 class="display" style="margin-bottom:8px">Splits</h3><table><tbody>${rows}</tbody></table></div>
+    ${v.pens.length ? `<div class="panel plain"><h3 class="display" style="margin-bottom:8px">Penalties · <span class="red">+${v.penaltySec}s</span></h3>
+      <table><tbody>${v.pens.map((p) => `<tr><td>${fmtClock(p.created_at)}</td><td>${p.seq ? SEQS[p.seq - 1].short : ''}</td><td>${esc(p.reason)}</td><td class="num red">+${p.seconds}s</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="row between"><span class="label">Updates every 5 s</span><button class="sm ghost" id="other">Another team</button></div>`;
+  $('#other').onclick = () => { localStorage.removeItem('gyrox.mycode'); location.href = 'team.html'; };
+}
+
+function tick() {
+  if (!data || !$('#tp')) return;
+  const v = computeTeam(data.team, data.segments, data.pauses, data.penalties, now());
+  $('#tp').textContent = fmt(v.parentMs);
+  $('#tt').textContent = fmt(v.totalMs);
+  if ($('#tl') && v.current) $('#tl').textContent = fmt(v.segTimes[v.current.seq].ms);
+}
+
+if (!configured) app.innerHTML = notConfiguredHtml();
+else if (code) load(true);
+else form();
