@@ -11,7 +11,8 @@ let rotate = params.get('rotate') === '1';
 let store = null;
 let isPublic = false;
 const CYCLE = ['all', 'men', 'women', 'mixed'];
-let video = params.get('video') ?? localStorage.getItem('gyrox.board.video') ?? '';
+const DEFAULT_VIDEO = 'media/gyrox-loop.mp4'; // GYROX loop made with Remotion (video-src/)
+let video = params.get('video') ?? localStorage.getItem('gyrox.board.video') ?? DEFAULT_VIDEO;
 let seenFinish = null;   // team ids already finished when the page loaded (no celebration for those)
 let lastLeader = null;
 const celebQ = [];
@@ -195,7 +196,8 @@ function confetti(cv, n) {
 
 // Optional video panel: a YouTube video or playlist link, or a direct .mp4 link.
 function embedFor(u) {
-  if (!u) return null;
+  if (!u || u === 'off') return null;
+  if (/^[\w./-]+\.(mp4|webm)$/i.test(u)) return { file: u };
   try {
     const x = new URL(u);
     const list = x.searchParams.get('list');
@@ -214,7 +216,7 @@ function drawVideo() {
   document.body.classList.toggle('has-vid', !!e);
   box.innerHTML = !e ? '' : `<div class="b-vid">${e.yt
     ? `<iframe src="${esc(e.yt)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen title="Video"></iframe>`
-    : `<video src="${esc(e.file)}" autoplay loop playsinline controls></video>`}</div>`;
+    : `<video src="${esc(e.file)}" autoplay loop muted playsinline></video>`}</div>`;
 }
 
 document.addEventListener('keydown', (e) => {
@@ -222,8 +224,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key.toLowerCase() === 'd') { day = day === 'all' ? '1' : day === '1' ? '2' : 'all'; draw(); }
   else if (e.key.toLowerCase() === 'r') { rotate = !rotate; }
   else if (e.key.toLowerCase() === 'v') {
-    const u = window.prompt('Paste a YouTube video or playlist link (or an .mp4 link). Leave empty to remove.', video || '');
-    if (u !== null) { video = u.trim(); localStorage.setItem('gyrox.board.video', video); drawVideo(); draw(); }
+    const u = window.prompt('Paste a YouTube video or playlist link (or an .mp4 link). Empty = the GYROX loop, off = no video.', video || '');
+    if (u !== null) { video = u.trim() || DEFAULT_VIDEO; localStorage.setItem('gyrox.board.video', video); drawVideo(); draw(); }
   } else if (e.key.toLowerCase() === 'm') { const v = $('#vid'); v.hidden = !v.hidden; document.body.classList.toggle('has-vid', !v.hidden && !!embedFor(video)); draw(); }
   else if (e.key.toLowerCase() === 'f') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
 });

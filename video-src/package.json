@@ -1,0 +1,9 @@
+{
+  "name": "gyrox-video",
+  "private": true,
+  "scripts": {
+    "studio": "remotion studio src/index.jsx",
+    "render": "remotion render src/index.jsx GyroxLoop ../media/gyrox-loop.mp4 --scale=0.5 --crf=24"
+  },
+  "dependencies": { "@remotion/cli": "4.0.549", "remotion": "4.0.549", "react": "^19.0.0", "react-dom": "^19.0.0" }
+}
