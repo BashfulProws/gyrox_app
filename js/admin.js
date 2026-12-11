@@ -2,12 +2,13 @@ import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, rankViews,
   SEQS, POSTS, seqForPost, CATS, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar,
 } from './core.js';
+import { renderRace, startLoop, extraTables } from './racecontrol.js';
 
 const app = $('#app');
 const bar = $('#bar');
 let me = null;
 let store = null;
-let tab = localStorage.getItem('gyrox.admin.tab') || 'queue';
+let tab = localStorage.getItem('gyrox.admin.tab') || 'race';
 let day = localStorage.getItem('gyrox.admin.day') || '1';
 let resCat = 'all';
 let resDay = 'all';
@@ -27,7 +28,8 @@ async function boot() {
     return;
   }
   await syncClock();
-  store = createStore({ onChange: () => render() });
+  store = createStore({ onChange: () => render(), extra: extraTables });
+  startLoop({ store, me, render, openTeam });
   await store.loadAll().catch((e) => toast(errMsg(e), true));
   render();
   setInterval(tick, 200);
@@ -42,12 +44,12 @@ function renderBar() {
   $('#so').onclick = signOut;
 }
 
-const TABS = [['queue', 'Queue'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['staff', 'Volunteers'], ['audit', 'Audit log']];
+const TABS = [['race', 'Race control'], ['queue', 'Course'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['staff', 'Volunteers'], ['audit', 'Audit log']];
 
 // Live updates re-draw the page every few seconds. Carry over anything the admin has typed or
 // picked but not saved yet (e.g. the Category dropdown in "Register a team"), so it is not reset.
 function ctlKey(el) {
-  const scope = el.closest('form')?.id || el.closest('[data-user]')?.dataset.user || el.closest('[data-team]')?.dataset.team || '';
+  const scope = el.closest('form')?.id || el.closest('[data-user]')?.dataset.user || el.closest('[data-team]')?.dataset.team || el.closest('[data-msg]')?.dataset.msg || el.closest('[data-row]')?.dataset.row || '';
   return `${scope}|${el.name || el.id || Object.keys(el.dataset).join(',')}`;
 }
 function isDirty(el) {
@@ -85,7 +87,7 @@ function render() {
   app.innerHTML = `<nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${l}</button>`).join('')}</nav><div id="pane"></div>`;
   $$('[data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; localStorage.setItem('gyrox.admin.tab', tab); render(); }));
   const pane = $('#pane');
-  ({ queue: renderQueue, teams: renderTeams, results: renderResults, staff: renderStaff, audit: renderAudit })[tab](pane);
+  ({ race: (p) => renderRace(p, { store, me, render, openTeam }), queue: renderQueue, teams: renderTeams, results: renderResults, staff: renderStaff, audit: renderAudit })[tab](pane);
   kept();
   refreshTeamModal();
   tick();
@@ -142,9 +144,6 @@ function renderQueue(pane) {
     .sort((a, b) => (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || new Date(a.team.created_at) - new Date(b.team.created_at));
   const finished = views.filter((v) => v.status === 'finished');
   const laneOcc = (p) => onCourse.find((v) => v.current?.post === p);
-  const startFree = ['A1', 'B1'].filter((p) => !laneOcc(p));
-  const called = waiting.filter((v) => v.team.called_at);
-  const nextUp = waiting.find((v) => !v.team.called_at);
 
   const rows = SEQS.map((s) => {
     const occ = s.run ? onCourse.filter((v) => v.current?.seq === s.seq) : s.posts.map((p) => [p, laneOcc(p)]);
@@ -166,28 +165,11 @@ function renderQueue(pane) {
       <div class="seg-ctl">${['1', '2'].map((d) => `<button data-day="${d}" class="${day === d ? 'active' : ''}">Day ${d}</button>`).join('')}</div>
       <div class="row mono" style="font-size:13px"><span class="chip lime">${onCourse.length} on course</span><span class="chip">${waiting.length} waiting</span><span class="chip cyan">${finished.length} finished</span></div>
     </div>
-    <div class="panel" style="border-top-color:${startFree.length ? 'var(--lime)' : 'var(--line)'}">
-      <div class="row between">
-        <div><div class="label">${startFree.length ? 'Start lane free' : 'Start lanes busy'}</div>
-          <h2 class="display" style="margin-top:4px">${startFree.length ? `${startFree.join(' + ')} free → call the next team` : 'Hold. A1 and B1 are both in use.'}</h2></div>
-        ${nextUp ? `<button class="primary" data-call="${nextUp.team.id}">Call ${esc(nextUp.team.code)} · ${esc(nextUp.team.name)}</button>` : ''}
-      </div>
-      ${called.length ? `<div class="mono" style="margin-top:10px;font-size:13px">Called, not started yet: ${called.map((v) => `<b>${esc(v.team.code)}</b> <span class="muted" data-ago="${v.team.called_at}"></span>`).join(' · ')}</div>` : ''}
-    </div>
     <div class="panel plain scroll-x"><table>
       <thead><tr><th>Segment</th><th>On it now (segment time)</th><th>Waiting to start it (transition time)</th></tr></thead>
       <tbody>${rows}</tbody></table></div>
-    <div class="panel plain">
-      <div class="row between"><h3 class="display">Start queue · Day ${day}</h3><span class="label">Set order with “Queue #” in Teams</span></div>
-      ${waiting.length ? `<table style="margin-top:8px"><thead><tr><th>#</th><th>Team</th><th>Cat</th><th>Status</th><th></th></tr></thead><tbody>
-        ${waiting.map((v) => `<tr><td class="mono">${v.team.queue_no ?? '—'}</td><td>${teamTag(v)}</td><td>${CATS[v.team.category]}</td>
-          <td>${v.team.called_at ? `<span class="chip amber">Called</span> <span class="muted mono" data-ago="${v.team.called_at}"></span>` : '<span class="muted">Not called</span>'}</td>
-          <td class="num">${v.team.called_at ? `<button class="sm ghost" data-uncall="${v.team.id}">Uncall</button>` : `<button class="sm" data-call="${v.team.id}">Call</button>`}</td></tr>`).join('')}
-      </tbody></table>` : '<div class="empty">No teams waiting for this day.</div>'}
-    </div>`;
+    <p class="muted mono" style="font-size:12px">Arrivals, release to the start and messages are in Race control.</p>`;
   $$('[data-day]', pane).forEach((b) => b.addEventListener('click', () => { day = b.dataset.day; localStorage.setItem('gyrox.admin.day', day); render(); }));
-  $$('[data-call]', pane).forEach((b) => b.addEventListener('click', () => q(sb.from('teams').update({ called_at: new Date(now()).toISOString() }).eq('id', b.dataset.call), 'Team called')));
-  $$('[data-uncall]', pane).forEach((b) => b.addEventListener('click', () => q(sb.from('teams').update({ called_at: null }).eq('id', b.dataset.uncall))));
 }
 
 // ---------------------------------------------------------------------------
@@ -206,20 +188,20 @@ function renderTeams(pane) {
   const views = store.views().filter((v) => {
     const f = teamFilter.trim().toLowerCase();
     return !f || v.team.code.toLowerCase().includes(f) || v.team.name.toLowerCase().includes(f) || v.team.members.toLowerCase().includes(f);
-  }).sort((a, b) => a.team.day - b.team.day || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || a.team.name.localeCompare(b.team.name));
+  }).sort((a, b) => (a.team.day ?? 9) - (b.team.day ?? 9) || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || a.team.name.localeCompare(b.team.name));
   pane.innerHTML = `
     <div class="panel" data-keep>
       <h3 class="display">Register a team</h3>
       <form id="addt" class="row" style="margin-top:12px;align-items:flex-end">
         <label class="f grow" style="min-width:180px"><span class="label">Team name</span><input name="name" required></label>
-        <label class="f" style="width:130px"><span class="label">Category</span><select name="category"><option value="men">Men</option><option value="women">Women</option><option value="mixed">Mixed</option></select></label>
-        <label class="f" style="width:100px"><span class="label">Day</span><select name="day"><option>1</option><option>2</option></select></label>
+        <label class="f" style="width:130px"><span class="label">Category</span><select name="category"><option value="">—</option><option value="men">Men</option><option value="women">Women</option><option value="mixed">Mixed</option></select></label>
+        <label class="f" style="width:100px"><span class="label">Day</span><select name="day"><option value="">—</option><option>1</option><option>2</option></select></label>
         <label class="f" style="width:100px"><span class="label">Queue #</span><input name="queue_no" type="number" inputmode="numeric"></label>
         <label class="f grow" style="min-width:200px"><span class="label">Members (optional)</span><input name="members" placeholder="Asha, Rohan, Kiran"></label>
         <button class="primary">Add · get code</button>
       </form>
       <details style="margin-top:12px"><summary class="label" style="cursor:pointer">Bulk add (paste from a sheet)</summary>
-        <p class="muted mono" style="font-size:12px">One team per line: <b>name, category (men/women/mixed), day (1/2), queue #, members</b>. Tabs work too.</p>
+        <p class="muted mono" style="font-size:12px">One team per line: <b>name, category (men/women/mixed or blank), day (1/2 or blank), queue #, members</b>. Tabs work too.</p>
         <textarea id="bulk" rows="5" placeholder="Iron Lungs, men, 1, 1, Asha; Rohan"></textarea>
         <button id="bulkgo" style="margin-top:8px">Add all</button></details>
     </div>
@@ -231,7 +213,7 @@ function renderTeams(pane) {
       <thead><tr><th>Code</th><th>Team</th><th>Cat</th><th>Day</th><th>Q#</th><th>Status</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th></tr></thead>
       <tbody>${views.map((v) => `<tr class="click" data-team="${v.team.id}">
         <td class="display" style="font-size:16px">${esc(v.team.code)}</td><td>${esc(v.team.name)}<div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
-        <td>${CATS[v.team.category]}</td><td>${v.team.day}</td><td>${v.team.queue_no ?? ''}</td><td>${statusText(v)}</td>
+        <td>${CATS[v.team.category]}</td><td>${v.team.day ?? "?"}</td><td>${v.team.queue_no ?? ''}</td><td>${statusText(v)}</td>
         <td class="num" data-tid="${v.team.id}" data-k="parent"></td><td class="num">${v.penaltySec ? '+' + v.penaltySec + 's' : ''}</td>
         <td class="num lime" data-tid="${v.team.id}" data-k="total"></td></tr>`).join('') || '<tr><td colspan="9" class="empty">No teams yet.</td></tr>'}</tbody>
     </table></div>`;
@@ -239,14 +221,14 @@ function renderTeams(pane) {
   $('#addt').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
-    const row = { name: fd.name.trim(), category: fd.category, day: +fd.day, members: fd.members.trim(), queue_no: fd.queue_no ? +fd.queue_no : null };
+    const row = { name: fd.name.trim(), category: fd.category || null, day: fd.day ? +fd.day : null, members: fd.members.trim(), queue_no: fd.queue_no ? +fd.queue_no : null };
     const { data, error } = await sb.from('teams').insert(row).select().single();
     if (error) return toast(errMsg(error), true);
     toast(`${data.name} registered · code ${data.code}`);
     e.target.reset();
     await store.loadAll();
     modal(`<div class="label lime">Team code</div><div class="display" style="font-size:72px;letter-spacing:.1em;margin:10px 0">${esc(data.code)}</div>
-      <p class="mono">${esc(data.name)} · ${CATS[data.category]} · Day ${data.day}</p><button data-close class="primary">Done</button>`);
+      <p class="mono">${esc(data.name)} · ${CATS[data.category]} · Day ${data.day ?? "?"}</p><button data-close class="primary">Done</button>`);
   });
   $('#bulkgo').addEventListener('click', async () => {
     const lines = $('#bulk').value.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -254,8 +236,8 @@ function renderTeams(pane) {
     for (const l of lines) {
       const [name, cat, d, qn, ...rest] = l.split(/\t|,/).map((x) => x.trim());
       const category = (cat || '').toLowerCase();
-      if (!name || !CATS[category] || !['1', '2'].includes(d)) { toast(`Skipped: "${l}" (check category/day)`, true); continue; }
-      rows.push({ name, category, day: +d, queue_no: qn ? +qn : null, members: rest.join(', ') });
+      if (!name || (category && !Object.keys(CATS).includes(category)) || (d && !['1', '2'].includes(d))) { toast(`Skipped: "${l}" (check category/day)`, true); continue; }
+      rows.push({ name, category: category || null, day: d ? +d : null, queue_no: qn ? +qn : null, members: rest.join(', ') });
     }
     if (!rows.length) return;
     const ok = await q(sb.from('teams').insert(rows), `${rows.length} teams added`);
@@ -274,7 +256,7 @@ function printCodes() {
     .s{border:1px dashed #999;padding:14px;text-align:center;page-break-inside:avoid}
     .c{font-size:44px;font-weight:900;letter-spacing:.12em;margin:6px 0} .m{font-size:12px;color:#444}
     </style></head><body><div class="g">${teams.map((t) => `<div class="s"><div class="m">GYROX · TEAM CODE</div><div class="c">${esc(t.code)}</div>
-    <div><b>${esc(t.name)}</b></div><div class="m">${CATS[t.category]} · Day ${t.day}${t.queue_no ? ' · Queue #' + t.queue_no : ''}</div>
+    <div><b>${esc(t.name)}</b></div><div class="m">${CATS[t.category]} · Day ${t.day ?? "?"}${t.queue_no ? ' · Queue #' + t.queue_no : ''}</div>
     <div class="m">Check your timings: ${esc(location.origin + location.pathname.replace(/admin\.html$/, ''))}team.html</div></div>`).join('')}</div>
     <script>print()<\/script></body></html>`);
   w.document.close();
@@ -326,7 +308,7 @@ function refreshTeamModal(force = false) {
   const v = store.view(tm);
   const allPens = [...store.penalties.values()].filter((p) => p.team_id === tm.id).sort((x, y) => new Date(x.created_at) - new Date(y.created_at));
   box.innerHTML = `
-    <div class="row between"><div><div class="label lime">Team · ${CATS[tm.category]} · Day ${tm.day}</div>
+    <div class="row between"><div><div class="label lime">Team · ${CATS[tm.category]} · Day ${tm.day ?? "?"}</div>
       <div class="row"><span class="display" style="font-size:40px">${esc(tm.code)}</span>${statusText(v)}</div></div>
       <button class="ghost sm" data-x>Close</button></div>
     <div class="timers"><div class="timer parent"><div class="label">Race time (net)</div><div class="t" data-tid="${tm.id}" data-k="parent"></div></div>
@@ -335,9 +317,11 @@ function refreshTeamModal(force = false) {
 
     <form id="tform" class="row" style="align-items:flex-end">
       <label class="f grow"><span class="label">Name</span><input name="name" value="${esc(tm.name)}" required></label>
-      <label class="f" style="width:120px"><span class="label">Category</span><select name="category">${Object.entries(CATS).map(([k, l]) => `<option value="${k}" ${tm.category === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="f" style="width:80px"><span class="label">Day</span><select name="day"><option ${tm.day === 1 ? 'selected' : ''}>1</option><option ${tm.day === 2 ? 'selected' : ''}>2</option></select></label>
+      <label class="f" style="width:120px"><span class="label">Category</span><select name="category"><option value="">—</option>${Object.entries(CATS).map(([k, l]) => `<option value="${k}" ${tm.category === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f" style="width:80px"><span class="label">Day</span><select name="day"><option value="">—</option><option ${tm.day === 1 ? 'selected' : ''}>1</option><option ${tm.day === 2 ? 'selected' : ''}>2</option></select></label>
       <label class="f" style="width:90px"><span class="label">Queue #</span><input name="queue_no" type="number" value="${tm.queue_no ?? ''}"></label>
+      <label class="f" style="width:80px"><span class="label">Lane</span><select name="lane"><option value="">—</option>${['A', 'B'].map((l) => `<option ${tm.lane === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f" style="width:200px"><span class="label">Report at</span><input name="report_at" type="datetime-local" value="${toLocal(tm.report_at).slice(0, 16)}"></label>
       <label class="f grow"><span class="label">Members</span><input name="members" value="${esc(tm.members)}"></label>
       <label class="f grow"><span class="label">Notes</span><input name="notes" value="${esc(tm.notes)}"></label>
       <button class="primary">Save team</button>
@@ -387,7 +371,7 @@ function refreshTeamModal(force = false) {
   $('#tform', box).addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
-    q(sb.from('teams').update({ name: fd.name.trim(), category: fd.category, day: +fd.day, queue_no: fd.queue_no ? +fd.queue_no : null, members: fd.members, notes: fd.notes }).eq('id', tm.id), 'Team saved');
+    q(sb.from('teams').update({ name: fd.name.trim(), category: fd.category || null, day: fd.day ? +fd.day : null, lane: fd.lane || null, report_at: fromLocal(fd.report_at), queue_no: fd.queue_no ? +fd.queue_no : null, members: fd.members, notes: fd.notes }).eq('id', tm.id), 'Team saved');
   });
   $('[data-dq]', box)?.addEventListener('click', async () => {
     const r = await prompt2({ title: `Disqualify ${tm.code}?`, fields: [{ name: 'reason', label: 'Reason' }], submit: 'Disqualify', danger: true });
@@ -457,7 +441,7 @@ function renderResults(pane) {
     </div>
     <div class="panel plain scroll-x"><table>
       <thead><tr><th>#</th><th>Team</th><th>Cat</th><th>Day</th>${SEQS.map((s) => `<th class="num">${s.short}</th>`).join('')}<th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th></tr></thead>
-      <tbody>${finished.map((v, i) => `<tr class="click" data-team="${v.team.id}"><td class="display lime">${i + 1}</td><td>${teamTag(v)}</td><td>${CATS[v.team.category]}</td><td>D${v.team.day}</td>
+      <tbody>${finished.map((v, i) => `<tr class="click" data-team="${v.team.id}"><td class="display lime">${i + 1}</td><td>${teamTag(v)}</td><td>${CATS[v.team.category]}</td><td>D${v.team.day ?? "?"}</td>
         ${SEQS.map((s) => `<td class="num">${v.segTimes[s.seq] ? fmt(v.segTimes[s.seq].ms, { tenths: false }) : ''}</td>`).join('')}
         <td class="num">${fmt(v.parentMs)}</td><td class="num red">${v.penaltySec ? '+' + v.penaltySec : ''}</td><td class="num lime"><b>${fmt(v.totalMs)}</b></td></tr>`).join('') || '<tr><td colspan="15" class="empty">No finishers yet.</td></tr>'}</tbody>
     </table></div>

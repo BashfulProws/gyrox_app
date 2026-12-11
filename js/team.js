@@ -49,10 +49,14 @@ function draw() {
   }).join('');
   app.innerHTML = `
     <div class="panel">
-      <div class="row between"><div><div class="label lime">${CATS[tm.category]} · Day ${tm.day}</div>
+      <div class="row between"><div><div class="label lime">${CATS[tm.category]} · Day ${tm.day ?? "?"}</div>
         <h2 class="display" style="margin-top:6px">${esc(tm.name)}</h2><div class="mono muted" style="font-size:12px;margin-top:4px">${esc(tm.members || '')}</div></div>
         <div class="display lime" style="font-size:30px">${esc(tm.code)}</div></div>
       <div style="margin-top:12px">${statusLine}</div>
+      ${!v.raceStart && !tm.dq && tm.called_at ? `<div class="panel" style="margin:12px 0 0;border-top-color:var(--lime)"><div class="display lime" style="font-size:28px">GO to ${esc(tm.lane || '')}1 now</div>
+        <div class="mono" style="font-size:13px;margin-top:4px">Your start is lane ${esc(tm.lane || '')}. You stay in lane ${esc(tm.lane || '')} all race: ${esc(tm.lane || '')}1 → R1 → ${esc(tm.lane || '')}2 → R2 → ${esc(tm.lane || '')}3 → R3 → ${esc(tm.lane || '')}4 → R4.</div></div>` : ''}
+      ${!v.raceStart && !tm.dq && !tm.called_at ? `<div class="mono" style="font-size:13px;margin-top:10px">${tm.report_at ? `Report to the MPH desk by <b>${new Date(tm.report_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b>. ` : ''}${tm.arrived_at ? '<span class="lime">Checked in ✓</span> Warm up nearby; this page turns green when it is your turn.' : 'Check in at the desk when you arrive.'}</div>` : ''}
+      ${v.raceStart && tm.lane ? `<div class="mono muted" style="font-size:12px;margin-top:6px">Lane ${esc(tm.lane)} · stay in it for every station</div>` : ''}
       <div class="timers">
         <div class="timer parent ${v.openPause ? 'paused' : ''}"><div class="label">Race time</div><div class="t" id="tp">${fmt(v.parentMs)}</div></div>
         <div class="timer"><div class="label">With penalties</div><div class="t" id="tt">${fmt(v.totalMs)}</div></div>
