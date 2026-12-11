@@ -2,6 +2,7 @@ import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now,
   POSTS, SEQS, seqForPost, CATS, fmt, segLabel, $, $$, esc, toast, errMsg, modal, brandBar,
 } from './core.js';
+import { laneOf } from './sched.js';
 
 const app = $('#app');
 const bar = $('#bar');
@@ -35,6 +36,11 @@ function setPost(p, keepFocus = false) {
   render();
   if (keepFocus) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+
+// A team keeps one lane (A or B) for the whole race. Runs are shared.
+const laneOk = (v, p) => p[0] === 'R' || !laneOf(v) || laneOf(v) === p[0];
+const postFor = (v, seq) => { const s = SEQS[seq - 1]; return s.run ? s.posts[0] : (laneOf(v) ? laneOf(v) + s.n : null); };
+const postsFor = (v, seq) => { const p = postFor(v, seq); return p ? [p] : SEQS[seq - 1].posts; };
 
 // Which station/run lanes are occupied right now (post -> team code).
 function busyLanes() {
@@ -81,7 +87,7 @@ function render() {
   const t = now();
   const views = store.views(t);
   const here = views.filter((v) => v.current && v.current.post === post);
-  const coming = views.filter((v) => !v.dq && !here.includes(v) && (
+  const coming = views.filter((v) => !v.dq && !here.includes(v) && laneOk(v, post) && (
     (v.status === 'transition' && v.nextSeq === mySeq) || (v.current && v.current.seq === mySeq - 1)
   )).sort((a, b) => (a.status === 'transition' ? -1 : 1) - (b.status === 'transition' ? -1 : 1));
   const recent = views.filter((v) => !here.includes(v) && !coming.includes(v) && v.segs.some((s) => s.post === post && s.ended_at && t - new Date(s.ended_at) < 10 * 60000) && v.status !== 'finished');
@@ -148,9 +154,9 @@ function render() {
 function fillPicker(views, coming, here) {
   const sel = $('#pick');
   if (!sel || document.activeElement === sel) return; // don't rebuild while someone is picking
-  const opt = (v) => `<option value="${v.team.id}">${esc(v.team.code)} · ${esc(v.team.name)} (${CATS[v.team.category]}, D${v.team.day})</option>`;
+  const opt = (v) => `<option value="${v.team.id}">${esc(v.team.code)} · ${esc(v.team.name)} (${CATS[v.team.category]}, D${v.team.day ?? "?"})</option>`;
   // At the start lanes, teams the desk has called (but not started) count as coming.
-  const called = seqForPost(post) === 1 ? views.filter((v) => v.status === 'waiting' && !v.dq && v.team.called_at) : [];
+  const called = seqForPost(post) === 1 ? views.filter((v) => v.status === 'waiting' && !v.dq && v.team.called_at && laneOk(v, post)) : [];
   const near = [...here, ...coming, ...called];
   const rest = views.filter((v) => !near.includes(v) && !v.dq && v.status !== 'finished')
     .sort((a, b) => a.team.day - b.team.day || a.team.name.localeCompare(b.team.name));
@@ -203,19 +209,18 @@ function card(v, isFocus = false) {
   if (v.dq) note = `<span class="red">Disqualified${v.team.dq_reason ? ': ' + esc(v.team.dq_reason) : ''}</span>`;
   else if (v.openPause) main = `<button class="warn big" data-act="resume" data-code="${code}">Resume</button>`;
   else if (onMine) main = `<button class="danger big" data-act="stop" data-code="${code}">Stop ${post}</button>`;
+  else if (dueHere && !laneOk(v, post)) {
+    const p = postFor(v, mySeq);
+    note = `<span class="amber">${esc(v.team.name)} races in lane ${laneOf(v)}. It must start on <b>${p}</b>, not ${post}.</span>`;
+    main = `<button class="primary" data-goto="${p}" data-team="${v.team.id}">Go to ${p} →</button>`;
+  }
   else if (dueHere) {
     const busy = busyLanes();
-    const lanes = SEQS[mySeq - 1].posts;
-    if (lanes.length === 1 || !busy[post]) {
+    if (post[0] === 'R' || !busy[post]) {
       main = `<button class="primary big" data-act="start" data-code="${code}" data-post="${post}">Start ${post}</button>`;
     } else {
-      note = `<span class="amber">${post} is busy with team ${esc(busy[post])}.</span>`;
-    }
-    const others = lanes.filter((p) => p !== post);
-    if (others.length) {
-      main += `<div class="btns" style="margin-top:8px">${others.map((p) => busy[p]
-        ? `<button class="ghost" disabled>${p} busy (${esc(busy[p])})</button>`
-        : `<button class="${busy[post] ? 'primary big' : 'ghost'}" data-act="start" data-code="${code}" data-post="${p}">Start on ${p} instead</button>`).join('')}</div>`;
+      note = `<span class="amber">${post} is busy with team ${esc(busy[post])}. This team must wait for ${post} (it stays in lane ${post[0]}).</span>`;
+      if (v.raceStart) main = `<button class="warn big" data-act="pausebusy" data-code="${code}">Pause clock · station busy</button>`;
     }
   }
   else if (v.status === 'finished') note = 'Race finished.';
@@ -223,7 +228,7 @@ function card(v, isFocus = false) {
   else {
     note = `Team is due at <b>${segLabel(v.nextSeq)}</b> next.`;
     const busy = busyLanes();
-    main = `<div class="btns">${SEQS[v.nextSeq - 1].posts.map((p) => `<button class="${busy[p] ? 'ghost' : 'primary'}" data-goto="${p}" data-team="${v.team.id}">Go to ${p}${busy[p] ? ` (busy: ${esc(busy[p])})` : ' →'}</button>`).join('')}</div>`;
+    main = `<div class="btns">${postsFor(v, v.nextSeq).map((p) => `<button class="${busy[p] ? 'ghost' : 'primary'}" data-goto="${p}" data-team="${v.team.id}">Go to ${p}${busy[p] ? ` (busy: ${esc(busy[p])})` : ' →'}</button>`).join('')}</div>`;
   }
 
   const segK = v.current ? 'seg' : 'trans';
@@ -231,7 +236,7 @@ function card(v, isFocus = false) {
 
   return `<div class="card ${isFocus ? 'picked' : ''} ${v.dq ? 'dq' : v.openPause ? 'paused' : v.current ? 'on' : v.status === 'finished' ? 'done' : ''}">
     <div class="row between"><div><span class="display" style="font-size:28px">${code}</span>
-      <div class="muted" style="margin-top:2px">${esc(v.team.name)} · ${CATS[v.team.category]} · Day ${v.team.day}</div></div>
+      <div class="muted" style="margin-top:2px">${esc(v.team.name)} · ${CATS[v.team.category]} · Day ${v.team.day ?? "?"}</div></div>
       <div class="stack" style="text-align:right">${statusChip(v)}${isFocus ? `<button class="sm ghost" data-open="">Close</button>` : ''}</div></div>
     <div class="timers">
       <div class="timer parent ${v.openPause ? 'paused' : ''}"><div class="label">Race (parent)</div><div class="t" data-tid="${v.team.id}" data-k="parent">${fmt(v.parentMs)}</div></div>
@@ -284,8 +289,8 @@ function askReason({ title, withSeconds = false }) {
         ${withSeconds ? `<label class="f"><span class="label">Seconds to add</span><input name="s" type="number" inputmode="decimal" step="0.1" min="0.1" required></label>
           <div class="row">${[10, 15, 30, 60].map((s) => `<button type="button" class="sm" data-s="${s}">+${s}s</button>`).join('')}</div>` : ''}
         <label class="f"><span class="label">Reason</span><input name="r" list="reasons" required autocomplete="off"></label>
-        <div class="reasons">${(withSeconds ? PENALTY_REASONS.slice(0, 6) : ['Course blocked', 'Equipment issue', 'Medical check', 'Referee review']).map((r) => `<button type="button" class="sm ghost" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
-        <datalist id="reasons">${(withSeconds ? PENALTY_REASONS : ['Equipment issue', 'Medical check', 'Course blocked', 'Referee review', 'Weather']).map((r) => `<option value="${esc(r)}">`).join('')}</datalist>
+        <div class="reasons">${(withSeconds ? PENALTY_REASONS.slice(0, 6) : ['Station busy', 'Course blocked', 'Equipment issue', 'Medical check']).map((r) => `<button type="button" class="sm ghost" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+        <datalist id="reasons">${(withSeconds ? PENALTY_REASONS : ['Station busy', 'Equipment issue', 'Medical check', 'Course blocked', 'Referee review', 'Weather']).map((r) => `<option value="${esc(r)}">`).join('')}</datalist>
         <div class="btns"><button type="button" data-close class="ghost">Cancel</button><button class="primary">Confirm</button></div>
       </form>`, {
       onMount(el, close) {
@@ -318,6 +323,7 @@ async function act(kind, code, segId, atPost) {
       }
     }
     else if (kind === 'resume') await rpc('resume_team', { p_code: code }, `${code} resumed`);
+    else if (kind === 'pausebusy') await rpc('pause_team', { p_code: code, p_post: post, p_reason: 'Station busy' }, `${code} paused: station busy. Resume when ${post} frees.`);
     else if (kind === 'pause') {
       // Stop the clock first, then ask why. The reason is added to the pause afterwards.
       const ok = await rpc('pause_team', { p_code: code, p_post: post, p_reason: 'Reason not given yet' }, `${code} paused`);
@@ -347,7 +353,7 @@ function stationName(p) { const s = SEQS[seqForPost(p) - 1]; return s.run ? `1 k
 function renderSimple(views, here, coming, t) {
   const mySeq = seqForPost(post);
   // Teams waiting for this post: on the way, plus (at the start lanes) teams the desk has called.
-  const called = mySeq === 1 ? views.filter((v) => v.status === 'waiting' && !v.dq && v.team.called_at)
+  const called = mySeq === 1 ? views.filter((v) => v.status === 'waiting' && !v.dq && v.team.called_at && laneOk(v, post))
     .sort((a, b) => new Date(a.team.called_at) - new Date(b.team.called_at)) : [];
   const waiting = [...coming, ...called];
   const byId = (id) => views.find((v) => v.team.id === id);
@@ -422,7 +428,7 @@ function bigCard(v, t) {
   const code = esc(v.team.code);
   const head = (state, cls = '') => `<div class="s-state ${cls}">${state}</div>
     <div class="row between" style="margin-top:6px"><div><div class="display" style="font-size:44px">${code}</div>
-    <div class="muted">${esc(v.team.name)} · ${CATS[v.team.category]}</div></div>
+    <div class="muted">${esc(v.team.name)} · ${CATS[v.team.category]}${laneOf(v) ? ` · Lane ${laneOf(v)}` : ''}</div></div>
     ${focusId === v.team.id ? '<button class="sm ghost" data-next>Close</button>' : ''}</div>`;
   const total = `<div class="s-total">Total time <span data-tid="${v.team.id}" data-k="parent">${fmt(v.parentMs)}</span></div>`;
   const pen = v.pens.length ? `<div class="mono red" style="font-size:13px;margin-top:8px">+${v.penaltySec}s penalties</div>` : '';
@@ -452,7 +458,7 @@ function bigCard(v, t) {
       <div class="s-clock cyan">${fmt(v.segTimes[mySeq]?.ms)}</div>
       <div class="s-total">Time on ${post}</div>
       <button class="primary huge" data-next>Next team</button>
-      ${next ? `<div class="mono muted" style="font-size:13px;margin-top:12px">Moving with this team? ${next.posts.map((p) => `<button class="sm ghost" data-goto="${p}" data-team="${v.team.id}">Go to ${p}${busy[p] ? ' (busy)' : ''}</button>`).join(' ')}</div>` : ''}
+      ${next ? `<div class="mono muted" style="font-size:13px;margin-top:12px">Moving with this team? ${postsFor(v, next.seq).map((p) => `<button class="sm ghost" data-goto="${p}" data-team="${v.team.id}">Go to ${p}${busy[p] ? ' (busy)' : ''}</button>`).join(' ')}</div>` : ''}
       ${extras}</div>`;
   }
   if (v.status === 'finished') {
@@ -462,13 +468,15 @@ function bigCard(v, t) {
 
   if (!v.current && v.nextSeq === mySeq) {
     const busy = busyLanes();
-    const lanes = SEQS[mySeq - 1].posts;
-    const free = lanes.filter((p) => !busy[p]);
     let btn;
-    if (!busy[post]) btn = `<button class="go huge" data-act="start" data-code="${code}" data-post="${post}">Start</button>`;
-    else if (free.length) btn = `<p class="mono amber" style="font-size:14px">${post} is busy with ${esc(busy[post])}.</p>
-      <button class="go huge" data-act="start" data-code="${code}" data-post="${free[0]}">Start on ${free[0]} instead</button>`;
-    else btn = `<p class="mono amber" style="font-size:14px">All lanes are busy. Wait for one to free up.</p>`;
+    if (!laneOk(v, post)) {
+      const p = postFor(v, mySeq);
+      return `<div class="s-card idle">${head('Wrong lane', 'amber')}<p class="mono" style="font-size:14px">This team races in lane ${laneOf(v)}. It starts on <b>${p}</b>, not ${post}.</p>
+        <button class="ghost huge" data-goto="${p}" data-team="${v.team.id}">Go to ${p}</button></div>`;
+    }
+    if (post[0] === 'R' || !busy[post]) btn = `<button class="go huge" data-act="start" data-code="${code}" data-post="${post}">Start</button>`;
+    else btn = `<p class="mono amber" style="font-size:14px">${post} is busy with ${esc(busy[post])}. This team stays in lane ${post[0]} and waits for ${post}.</p>
+      ${v.raceStart ? `<button class="warn huge" data-act="pausebusy" data-code="${code}">Pause clock · station busy</button>` : ''}`;
     return `<div class="s-card ready">${head(`Up next · tap Start on the signal`, 'green')}
       ${v.raceStart ? total : ''}${btn}</div>`;
   }

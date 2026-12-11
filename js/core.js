@@ -19,6 +19,10 @@ export const SEQS = [1, 2, 3, 4, 5, 6, 7, 8].map((seq) => {
 export const POSTS = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'R1', 'R2', 'R3', 'R4'];
 export const seqForPost = (p) => (p[0] === 'R' ? +p[1] * 2 : +p[1] * 2 - 1);
 export const CATS = { men: 'Men', women: 'Women', mixed: 'Mixed' };
+// Category and day can be blank until a team's details are filled in: show a dash, not "undefined".
+Object.defineProperty(CATS, 'null', { value: '—', enumerable: false });
+Object.defineProperty(CATS, 'undefined', { value: '—', enumerable: false });
+Object.defineProperty(CATS, '', { value: '—', enumerable: false });
 
 // ---------------------------------------------------------------------------
 // Server clock. Every timestamp is written by the database (now()); screens only
@@ -135,8 +139,9 @@ export async function getProfile() {
 // ---------------------------------------------------------------------------
 // Live data store: initial load + realtime changes + periodic safety reload.
 // ---------------------------------------------------------------------------
-export function createStore({ onChange, withProfiles = true } = {}) {
+export function createStore({ onChange, withProfiles = true, extra = [] } = {}) {
   const st = { teams: new Map(), segments: new Map(), pauses: new Map(), penalties: new Map(), profiles: new Map(), connected: false };
+  for (const x of extra) st[x] = new Map();
   let pending = null;
   const notify = () => { clearTimeout(pending); pending = setTimeout(() => onChange?.(st), 60); };
 
@@ -146,16 +151,18 @@ export function createStore({ onChange, withProfiles = true } = {}) {
       sb.from('pauses').select('*'), sb.from('penalties').select('*'),
     ];
     if (withProfiles) qs.push(sb.from('profiles').select('id,username,full_name,role,active,created_at'));
+    else qs.push(Promise.resolve({ data: [] }));
+    for (const x of extra) qs.push(sb.from(x).select('*'));
     const res = await Promise.all(qs);
     const err = res.find((r) => r.error);
     if (err) throw err.error;
-    const keys = ['teams', 'segments', 'pauses', 'penalties', 'profiles'];
+    const keys = ['teams', 'segments', 'pauses', 'penalties', 'profiles', ...extra];
     res.forEach((r, i) => { st[keys[i]] = new Map(r.data.map((x) => [x.id, x])); });
     notify();
   }
 
   const ch = sb.channel('gyrox-live');
-  for (const table of ['teams', 'segments', 'pauses', 'penalties', ...(withProfiles ? ['profiles'] : [])]) {
+  for (const table of ['teams', 'segments', 'pauses', 'penalties', ...(withProfiles ? ['profiles'] : []), ...extra]) {
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => {
       if (p.eventType === 'DELETE') st[table].delete(p.old.id);
       else st[table].set(p.new.id, p.new);

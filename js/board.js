@@ -95,13 +95,13 @@ function draw() {
     <div class="lb-row p${i + 1}">
       <div class="lb-rank">${String(i + 1).padStart(2, '0')}</div>
       <div style="min-width:0"><div class="lb-name">${esc(v.team.name)}</div>
-        <div class="lb-meta">${isPublic ? '' : esc(v.team.code) + ' '}<span class="tag">${CATS[v.team.category]}</span><span class="tag d">Day ${v.team.day}</span></div></div>
+        <div class="lb-meta">${isPublic ? '' : esc(v.team.code) + ' '}<span class="tag">${CATS[v.team.category]}</span><span class="tag d">Day ${v.team.day ?? "?"}</span></div></div>
       <div><div class="lb-time">${fmt(v.totalMs)}</div>${v.penaltySec ? `<div class="lb-pen">incl. +${v.penaltySec}s penalty</div>` : ''}</div>
     </div>`).join('') || '<div class="b-empty">No finishers yet. First team across the line takes the top spot.</div>';
   const ocMax = small ? 60 : Math.max(4, Math.floor((window.innerHeight * 0.68) / (window.innerHeight * 0.095)));
   $('#oc').innerHTML = onCourse.slice(0, ocMax).map((v) => `
     <div class="oc-row">
-      <div class="oc-top"><div class="oc-name">${esc(v.team.name)} <span class="tag">${CATS[v.team.category]}</span><span class="tag d">D${v.team.day}</span></div>
+      <div class="oc-top"><div class="oc-name">${esc(v.team.name)} <span class="tag">${CATS[v.team.category]}</span><span class="tag d">D${v.team.day ?? "?"}</span></div>
         <div class="oc-time" data-tid="${v.team.id}"></div></div>
       <div class="oc-where">${v.openPause ? '<span class="amber">Paused</span>' : v.current ? `${segLabel(v.current.seq)} · ${esc(SEQS[v.current.seq - 1].name)} · ${v.current.post}` : `Heading to ${segLabel(v.nextSeq)}`}
         ${v.penaltySec ? ` · <span class="red">+${v.penaltySec}s</span>` : ''}</div>
