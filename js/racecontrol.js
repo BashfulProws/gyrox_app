@@ -241,7 +241,7 @@ export function renderRace(pane, c) {
     const lane = laneOf(v);
     return `<tr data-row="${v.team.id}">
       <td class="mono">${v.team.queue_no ?? ''}</td>
-      <td><b>${esc(v.team.name)}</b> <span class="muted mono" style="font-size:11px">${esc(v.team.code)}</span><div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
+      <td><b>${esc(v.team.name)}</b><div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
       <td>${CATS[v.team.category]}</td>
       <td class="mono">${v.team.report_at ? hhmm(ts(v.team.report_at)) : '—'}</td>
       <td><label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" data-arr="${v.team.id}" ${v.team.arrived_at ? 'checked' : ''} ${v.raceStart ? 'disabled' : ''} style="width:22px;height:22px">

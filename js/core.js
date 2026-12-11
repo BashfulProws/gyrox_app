@@ -182,6 +182,15 @@ export function createStore({ onChange, withProfiles = true, extra = [] } = {}) 
 
   st.loadAll = loadAll;
   st.teamByCode = (code) => [...st.teams.values()].find((t) => t.code === code.trim().toUpperCase());
+  // Teams are found by name. Exact name first, else the only team whose name contains the text.
+  st.teamByName = (q) => {
+    const k = q.trim().toLowerCase(); if (!k) return null;
+    const all = [...st.teams.values()];
+    const hit = all.find((t) => t.name.trim().toLowerCase() === k);
+    if (hit) return hit;
+    const part = all.filter((t) => t.name.toLowerCase().includes(k));
+    return part.length === 1 ? part[0] : null;
+  };
   st.view = (team, t) => computeTeam(
     team,
     [...st.segments.values()].filter((x) => x.team_id === team.id),

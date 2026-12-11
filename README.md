@@ -5,10 +5,10 @@ A mobile web app (installable PWA) on **GitHub Pages**, with **Supabase** for lo
 
 | Page | Who | What |
 |---|---|---|
-| `volunteer.html` | Volunteers / referees (login) | Pick your post (A1–A4, B1–B4, R1–R4), type a team code, Start / Stop, Pause / Resume (discrepancy), + Penalty, undo a mistaken tap (2 min) |
-| `admin.html` | Health Club admins (login) | **Race control** (arrival ticks, automatic release into the safe lane, schedule drift, WhatsApp approvals), course view, register teams and codes, full edit of every time, pause and penalty, DQ, volunteer logins, leaderboard, CSV export, audit log |
+| `volunteer.html` | Volunteers / referees (login) | Pick your post (A1–A4, B1–B4, R1–R4), find a team by name, Start / Stop, Pause / Resume (discrepancy), + Penalty, undo a mistaken tap (2 min) |
+| `admin.html` | Health Club admins (login) | **Race control** (arrival ticks, automatic release into the safe lane, schedule drift, WhatsApp approvals), course view, register teams, full edit of every time, pause and penalty, DQ, volunteer logins, leaderboard, CSV export, audit log |
 | `board.html` | Projector (admin login) | Live leaderboard (both days, Day 1/Day 2 tags, category filter) + teams on course |
-| `team.html` | Teams (no login) | Enter team code, see own splits live |
+| `team.html` | Teams (no login) | Pick your team name, see own splits live |
 
 Setup: see **[SETUP.md](SETUP.md)**.
 

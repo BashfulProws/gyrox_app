@@ -144,3 +144,10 @@ grant execute on function public.team_public(text) to anon, authenticated;
 -- Heartbeat from the WhatsApp sender script on the admin PC (shown in the admin page).
 alter table public.event_config add column if not exists sender_seen_at timestamptz;
 alter table public.event_config add column if not exists sender_mode text;
+
+-- Team page finds a team by name (no codes for teams to remember).
+create or replace function public.team_names() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('name', name, 'code', code) order by name), '[]'::jsonb) from public.teams;
+$$;
+grant execute on function public.team_names() to anon, authenticated;

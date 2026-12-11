@@ -42,11 +42,11 @@ const laneOk = (v, p) => p[0] === 'R' || !laneOf(v) || laneOf(v) === p[0];
 const postFor = (v, seq) => { const s = SEQS[seq - 1]; return s.run ? s.posts[0] : (laneOf(v) ? laneOf(v) + s.n : null); };
 const postsFor = (v, seq) => { const p = postFor(v, seq); return p ? [p] : SEQS[seq - 1].posts; };
 
-// Which station/run lanes are occupied right now (post -> team code).
+// Which station/run lanes are occupied right now (post -> team name).
 function busyLanes() {
   const m = {};
   for (const sg of store.segments.values()) {
-    if (!sg.ended_at && sg.post[0] !== 'R') m[sg.post] = store.teams.get(sg.team_id)?.code || '?';
+    if (!sg.ended_at && sg.post[0] !== 'R') m[sg.post] = store.teams.get(sg.team_id)?.name || '?';
   }
   return m;
 }
@@ -104,7 +104,7 @@ function render() {
       <h2 class="display" style="margin-top:4px">${esc(sq.name)}</h2></div><div class="display lime" style="font-size:44px">${post}</div></div>
       <div class="postbar" id="postbar">${POSTS.slice().sort((a, b) => seqForPost(a) - seqForPost(b) || a.localeCompare(b)).map((p) => `<button type="button" data-jump="${p}" class="${p === post ? 'sel' : ''}">${p}</button>`).join('')}</div>
       <form id="cf" class="row" style="margin-top:14px">
-        <input id="code" class="code grow" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <input id="code" class="grow" list="tnames" placeholder="Team name" autocomplete="off" spellcheck="false" style="font-size:20px"><datalist id="tnames"></datalist>
         <button class="primary" style="padding:18px">Find</button>
       </form>
       <select id="pick" class="pick" aria-label="Pick a team"></select>
@@ -113,10 +113,10 @@ function render() {
     $('#postbar [data-jump].sel')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     $('#cf').addEventListener('submit', (e) => {
       e.preventDefault();
-      const code = $('#code').value.trim().toUpperCase();
-      if (!code) return;
-      const tm = store.teamByCode(code);
-      if (!tm) { toast(`No team with code ${code}`, true); return; }
+      const q = $('#code').value.trim();
+      if (!q) return;
+      const tm = store.teamByName(q);
+      if (!tm) { toast(`No single team matches "${q}". Pick it from the list.`, true); return; }
       focusId = tm.id;
       $('#code').value = '';
       $('#code').blur();
@@ -138,7 +138,7 @@ function render() {
   lists.innerHTML = `
     ${focus && !focusHere ? `<div class="label" style="margin:4px 0 8px">Team found</div>${card(focus, true)}` : ''}
     <div class="label" style="margin:18px 0 8px">On ${post} now · ${here.length}</div>
-    ${here.length ? here.map((v) => card(v, focusHere && v.team.id === focus.team.id)).join('') : `<div class="empty">No team on ${post}. Type a team code above to start one.</div>`}
+    ${here.length ? here.map((v) => card(v, focusHere && v.team.id === focus.team.id)).join('') : `<div class="empty">No team on ${post}. Find the team by name above to start one.</div>`}
     <div class="label" style="margin:18px 0 8px">Coming to ${sq.short} · ${coming.length}</div>
     ${coming.length ? coming.filter((v) => v !== focus).map((v) => mini(v)).join('') : '<div class="empty">Nobody on the way yet.</div>'}
     ${recent.length || finishedHere.length ? `<div class="label" style="margin:18px 0 8px">Left ${post} recently</div>${[...recent, ...finishedHere].filter((v) => v !== focus).map((v) => mini(v)).join('')}` : ''}
@@ -149,12 +149,14 @@ function render() {
   tick();
 }
 
-// Dropdown of teams (code + name) as an alternative to typing the code.
+// Dropdown of team names, as an alternative to typing.
 // Teams on or heading to this post come first, then every other team by name.
 function fillPicker(views, coming, here) {
   const sel = $('#pick');
   if (!sel || document.activeElement === sel) return; // don't rebuild while someone is picking
-  const opt = (v) => `<option value="${v.team.id}">${esc(v.team.code)} · ${esc(v.team.name)} (${CATS[v.team.category]}, D${v.team.day ?? "?"})</option>`;
+  const opt = (v) => `<option value="${v.team.id}">${esc(v.team.name)} (${CATS[v.team.category]}, D${v.team.day ?? "?"})</option>`;
+  const dl = $('#tnames');
+  if (dl) { const h = [...store.teams.values()].map((t) => `<option value="${esc(t.name)}">`).join(''); if (dl.dataset.sig !== h) { dl.innerHTML = h; dl.dataset.sig = h; } }
   // At the start lanes, teams the desk has called (but not started) count as coming.
   const called = seqForPost(post) === 1 ? views.filter((v) => v.status === 'waiting' && !v.dq && v.team.called_at && laneOk(v, post)) : [];
   const near = [...here, ...coming, ...called];
@@ -187,8 +189,7 @@ function strip(v) {
 
 function mini(v) {
   return `<div class="card ${v.openPause ? 'paused' : ''}" data-open="${v.team.id}" style="cursor:pointer">
-    <div class="row between"><div><span class="display" style="font-size:18px">${esc(v.team.code)}</span>
-    <span class="muted"> ${esc(v.team.name)}</span></div>${statusChip(v)}</div>
+    <div class="row between"><div><span class="display" style="font-size:18px">${esc(v.team.name)}</span></div>${statusChip(v)}</div>
     <div class="row between mono" style="margin-top:8px;font-size:13px"><span class="muted">Race</span>
     <span data-tid="${v.team.id}" data-k="parent">${fmt(v.parentMs)}</span></div>
     <div style="margin-top:8px">${strip(v)}</div></div>`;
@@ -235,8 +236,8 @@ function card(v, isFocus = false) {
   const segTitle = v.current ? `${v.current.post} · ${SEQS[v.current.seq - 1].name}` : v.status === 'transition' ? `Transition → ${segLabel(v.nextSeq)}` : 'Station';
 
   return `<div class="card ${isFocus ? 'picked' : ''} ${v.dq ? 'dq' : v.openPause ? 'paused' : v.current ? 'on' : v.status === 'finished' ? 'done' : ''}">
-    <div class="row between"><div><span class="display" style="font-size:28px">${code}</span>
-      <div class="muted" style="margin-top:2px">${esc(v.team.name)} · ${CATS[v.team.category]} · Day ${v.team.day ?? "?"}</div></div>
+    <div class="row between"><div><span class="display" style="font-size:28px">${esc(v.team.name)}</span>
+      <div class="muted" style="margin-top:2px">${CATS[v.team.category]} · Day ${v.team.day ?? "?"}${laneOf(v) ? ` · Lane ${laneOf(v)}` : ''}</div></div>
       <div class="stack" style="text-align:right">${statusChip(v)}${isFocus ? `<button class="sm ghost" data-open="">Close</button>` : ''}</div></div>
     <div class="timers">
       <div class="timer parent ${v.openPause ? 'paused' : ''}"><div class="label">Race (parent)</div><div class="t" data-tid="${v.team.id}" data-k="parent">${fmt(v.parentMs)}</div></div>
@@ -308,32 +309,33 @@ function askReason({ title, withSeconds = false }) {
 const busy = new Set();
 async function act(kind, code, segId, atPost) {
   const key = kind + code;
+  const nm = store.teamByCode(code)?.name || code;
   if (busy.has(key)) return;
   busy.add(key);
   try {
     if (kind === 'start') {
       const p = atPost || post;
-      const ok = await rpc('start_segment', { p_code: code, p_post: p }, `${code} started on ${p}`);
+      const ok = await rpc('start_segment', { p_code: code, p_post: p }, `${nm} started on ${p}`);
       if (ok && p !== post) setPost(p, true);
     } else if (kind === 'stop') {
-      const ok = await rpc('end_segment', { p_code: code, p_post: post }, mode === 'simple' ? `${code} stopped on ${post}` : `${code} stopped on ${post}. Tap “Go to” to follow it.`);
+      const ok = await rpc('end_segment', { p_code: code, p_post: post }, mode === 'simple' ? `${nm} stopped on ${post}` : `${nm} stopped on ${post}. Tap “Go to” to follow it.`);
       if (ok) {
         const tm = store.teamByCode(code);
         if (tm) { if (mode === 'simple') { doneId = tm.id; focusId = null; } else focusId = tm.id; render(); }
       }
     }
-    else if (kind === 'resume') await rpc('resume_team', { p_code: code }, `${code} resumed`);
-    else if (kind === 'pausebusy') await rpc('pause_team', { p_code: code, p_post: post, p_reason: 'Station busy' }, `${code} paused: station busy. Resume when ${post} frees.`);
+    else if (kind === 'resume') await rpc('resume_team', { p_code: code }, `${nm} resumed`);
+    else if (kind === 'pausebusy') await rpc('pause_team', { p_code: code, p_post: post, p_reason: 'Station busy' }, `${nm} paused: station busy. Resume when ${post} frees.`);
     else if (kind === 'pause') {
       // Stop the clock first, then ask why. The reason is added to the pause afterwards.
-      const ok = await rpc('pause_team', { p_code: code, p_post: post, p_reason: 'Reason not given yet' }, `${code} paused`);
+      const ok = await rpc('pause_team', { p_code: code, p_post: post, p_reason: 'Reason not given yet' }, `${nm} paused`);
       if (ok) {
-        const r = await askReason({ title: `${code} is paused. Why?` });
+        const r = await askReason({ title: `${nm} is paused. Why?` });
         if (r && r.r.trim()) await rpc('set_pause_reason', { p_code: code, p_reason: r.r });
       }
     } else if (kind === 'penalty') {
-      const r = await askReason({ title: `Penalty for ${code}`, withSeconds: true });
-      if (r) await rpc('add_penalty', { p_code: code, p_seconds: Number(r.s), p_reason: r.r, p_post: post }, `+${r.s}s logged for ${code}`);
+      const r = await askReason({ title: `Penalty for ${nm}`, withSeconds: true });
+      if (r) await rpc('add_penalty', { p_code: code, p_seconds: Number(r.s), p_reason: r.r, p_post: post }, `+${r.s}s logged for ${nm}`);
     } else if (kind === 'undo') {
       if (confirm('Undo your last tap for this team?')) await rpc('undo_segment', { p_segment: segId }, 'Undone');
     }
@@ -369,9 +371,9 @@ function renderSimple(views, here, coming, t) {
       <button class="sm ghost" id="chg">Change post</button>
     </div>
     <div id="smain"></div>
-    <details class="s-find"><summary class="label">Find a team by code</summary>
+    <details class="s-find"><summary class="label">Find a team by name</summary>
       <form id="cf" class="row" style="margin-top:10px">
-        <input id="code" class="code grow" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <input id="code" class="grow" list="tnames" placeholder="Team name" autocomplete="off" spellcheck="false" style="font-size:20px"><datalist id="tnames"></datalist>
         <button class="primary" style="padding:18px">Find</button>
       </form>
       <select id="pick" class="pick" aria-label="Pick a team"></select>
@@ -382,10 +384,10 @@ function renderSimple(views, here, coming, t) {
     $('#adv').addEventListener('click', () => setMode('advanced'));
     $('#cf').addEventListener('submit', (e) => {
       e.preventDefault();
-      const code = $('#code').value.trim().toUpperCase();
-      if (!code) return;
-      const tm = store.teamByCode(code);
-      if (!tm) { toast(`No team with code ${code}`, true); return; }
+      const q = $('#code').value.trim();
+      if (!q) return;
+      const tm = store.teamByName(q);
+      if (!tm) { toast(`No single team matches "${q}". Pick it from the list.`, true); return; }
       focusId = tm.id; doneId = null;
       $('#code').value = ''; $('#code').blur();
       $('.s-find').open = false;
@@ -402,17 +404,17 @@ function renderSimple(views, here, coming, t) {
   fillPicker(views, coming, here);
 
   $('#smain').innerHTML = main ? bigCard(main, t) : `<div class="s-card idle"><div class="s-state">Waiting for a team</div>
-    <p class="mono muted" style="margin:8px 0 0">The next team for ${post} will show here by itself. You can also find a team by code below.</p></div>`;
+    <p class="mono muted" style="margin:8px 0 0">The next team for ${post} will show here by itself. You can also find a team by name below.</p></div>`;
 
   const others = here.filter((v) => v !== main);
   const queue = waiting.filter((v) => v !== main);
   $('#slist').innerHTML = `
     ${others.length ? `<div class="label" style="margin:18px 0 8px">Also on ${post} now</div>${others.map((v) => `
-      <div class="s-row on"><div class="grow" data-open="${v.team.id}"><b class="display">${esc(v.team.code)}</b> <span class="muted">${esc(v.team.name)}</span>
+      <div class="s-row on"><div class="grow" data-open="${v.team.id}"><b class="display">${esc(v.team.name)}</b>
         <div class="mono lime" data-tid="${v.team.id}" data-k="seg"></div></div>
         ${v.openPause ? '<span class="chip amber">Paused</span>' : `<button class="danger" data-act="stop" data-code="${esc(v.team.code)}">Stop</button>`}</div>`).join('')}` : ''}
     <div class="label" style="margin:18px 0 8px">Waiting for ${post} · ${queue.length}</div>
-    ${queue.length ? queue.map((v) => `<div class="s-row" data-open="${v.team.id}"><div class="grow"><b class="display">${esc(v.team.code)}</b> <span class="muted">${esc(v.team.name)}</span></div>
+    ${queue.length ? queue.map((v) => `<div class="s-row" data-open="${v.team.id}"><div class="grow"><b class="display">${esc(v.team.name)}</b></div>
       <span class="mono muted" style="font-size:12px">${v.status === 'waiting' ? 'called' : v.current ? 'on ' + v.current.post : 'on the way'}</span></div>`).join('')
       : '<div class="empty">No other team waiting.</div>'}`;
 
@@ -427,8 +429,8 @@ function bigCard(v, t) {
   const mySeq = seqForPost(post);
   const code = esc(v.team.code);
   const head = (state, cls = '') => `<div class="s-state ${cls}">${state}</div>
-    <div class="row between" style="margin-top:6px"><div><div class="display" style="font-size:44px">${code}</div>
-    <div class="muted">${esc(v.team.name)} · ${CATS[v.team.category]}${laneOf(v) ? ` · Lane ${laneOf(v)}` : ''}</div></div>
+    <div class="row between" style="margin-top:6px"><div><div class="display" style="font-size:40px">${esc(v.team.name)}</div>
+    <div class="muted">${CATS[v.team.category]}${laneOf(v) ? ` · Lane ${laneOf(v)}` : ''}</div></div>
     ${focusId === v.team.id ? '<button class="sm ghost" data-next>Close</button>' : ''}</div>`;
   const total = `<div class="s-total">Total time <span data-tid="${v.team.id}" data-k="parent">${fmt(v.parentMs)}</span></div>`;
   const pen = v.pens.length ? `<div class="mono red" style="font-size:13px;margin-top:8px">+${v.penaltySec}s penalties</div>` : '';
