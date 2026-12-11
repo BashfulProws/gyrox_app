@@ -2,19 +2,31 @@ import { sb, configured, notConfiguredHtml, computeTeam, setOffsetFromServer, no
 
 const app = $('#app');
 $('#bar').innerHTML = brandBar('<span class="chip">Team view</span>');
-let code = new URLSearchParams(location.search).get('code') || localStorage.getItem('gyrox.mycode') || '';
+const qs = new URLSearchParams(location.search);
+let code = qs.get('code') || localStorage.getItem('gyrox.mycode') || '';
+let names = [];
 let data = null;
 let timer = null;
 
-function form() {
+async function form() {
   app.innerHTML = `<div class="panel"><div class="label lime">GYROX · Your team</div>
     <h2 class="display" style="margin:8px 0 6px">Check your timings</h2>
-    <p class="muted mono" style="font-size:13px">Enter the 4-character code on your team slip.</p>
+    <p class="muted mono" style="font-size:13px">Type or pick your team name.</p>
     <form id="f" class="stack" style="margin-top:14px">
-      <input id="c" class="code" maxlength="6" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(code)}">
+      <input id="c" list="tn" placeholder="Team name" autocomplete="off" spellcheck="false" style="font-size:20px"><datalist id="tn"></datalist>
       <button class="primary big">Show my timings</button>
     </form></div>`;
-  $('#f').addEventListener('submit', (e) => { e.preventDefault(); code = $('#c').value.trim().toUpperCase(); if (code) load(true); });
+  $('#f').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const k = $('#c').value.trim().toLowerCase();
+    if (!k) return;
+    const hit = names.find((n) => n.name.trim().toLowerCase() === k) || (() => { const p = names.filter((n) => n.name.toLowerCase().includes(k)); return p.length === 1 ? p[0] : null; })();
+    if (!hit) { app.querySelector('.err')?.remove(); app.insertAdjacentHTML('beforeend', `<p class="red mono err">No single team matches "${esc($('#c').value)}". Pick it from the list.</p>`); return; }
+    code = hit.code; load(true);
+  });
+  const { data } = await sb.rpc('team_names');
+  names = data || [];
+  $('#tn').innerHTML = names.map((n) => `<option value="${esc(n.name)}">`).join('');
 }
 
 async function load(first = false) {
@@ -22,11 +34,11 @@ async function load(first = false) {
   const { data: d, error } = await sb.rpc('team_public', { p_code: code });
   const t1 = Date.now();
   if (error) { if (first) { form(); app.insertAdjacentHTML('beforeend', `<p class="red mono">${esc(errMsg(error))}</p>`); } return; }
-  if (!d) { if (first) { form(); app.insertAdjacentHTML('beforeend', `<p class="red mono">No team with code ${esc(code)}.</p>`); } return; }
+  if (!d) { if (first) { form(); app.insertAdjacentHTML('beforeend', `<p class="red mono">Team not found.</p>`); } return; }
   setOffsetFromServer(d.server_now, t0, t1);
   data = d;
   localStorage.setItem('gyrox.mycode', code);
-  history.replaceState(null, '', `?code=${code}`);
+  history.replaceState(null, '', 'team.html');
   draw();
   if (!timer) { timer = setInterval(tick, 200); setInterval(() => load(), 5000); }
 }
@@ -51,7 +63,7 @@ function draw() {
     <div class="panel">
       <div class="row between"><div><div class="label lime">${CATS[tm.category]} · Day ${tm.day ?? "?"}</div>
         <h2 class="display" style="margin-top:6px">${esc(tm.name)}</h2><div class="mono muted" style="font-size:12px;margin-top:4px">${esc(tm.members || '')}</div></div>
-        <div class="display lime" style="font-size:30px">${esc(tm.code)}</div></div>
+</div>
       <div style="margin-top:12px">${statusLine}</div>
       ${!v.raceStart && !tm.dq && tm.called_at ? `<div class="panel" style="margin:12px 0 0;border-top-color:var(--lime)"><div class="display lime" style="font-size:28px">GO to ${esc(tm.lane || '')}1 now</div>
         <div class="mono" style="font-size:13px;margin-top:4px">Your start is lane ${esc(tm.lane || '')}. You stay in lane ${esc(tm.lane || '')} all race: ${esc(tm.lane || '')}1 → R1 → ${esc(tm.lane || '')}2 → R2 → ${esc(tm.lane || '')}3 → R3 → ${esc(tm.lane || '')}4 → R4.</div></div>` : ''}

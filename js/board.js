@@ -104,7 +104,7 @@ function draw() {
     <div class="lb-row p${i + 1}" data-row="${v.team.id}">
       <div class="lb-rank">${String(i + 1).padStart(2, '0')}</div>
       <div style="min-width:0"><div class="lb-name">${esc(v.team.name)}</div>
-        <div class="lb-meta">${isPublic ? '' : esc(v.team.code) + ' '}<span class="tag">${CATS[v.team.category]}</span><span class="tag d">Day ${v.team.day ?? "?"}</span></div></div>
+        <div class="lb-meta"><span class="tag">${CATS[v.team.category]}</span><span class="tag d">Day ${v.team.day ?? "?"}</span></div></div>
       <div><div class="lb-time">${fmt(v.totalMs)}</div>${v.penaltySec ? `<div class="lb-pen">incl. +${v.penaltySec}s penalty</div>` : ''}</div>
     </div>`).join('') || '<div class="b-empty">No finishers yet. First team across the line takes the top spot.</div>';
   flip(before);

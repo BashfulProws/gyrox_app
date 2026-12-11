@@ -130,7 +130,7 @@ async function q(promise, okMsg) {
   return data ?? true;
 }
 
-const teamTag = (v) => `<span class="display" style="font-size:16px">${esc(v.team.code)}</span> <span class="muted">${esc(v.team.name)}</span>`;
+const teamTag = (v) => `<span class="display" style="font-size:16px">${esc(v.team.name)}</span>`;
 const pauseTag = (v) => (v.openPause ? ' <span class="chip amber pulse">Paused</span>' : '');
 
 // ---------------------------------------------------------------------------
@@ -187,7 +187,7 @@ function statusText(v) {
 function renderTeams(pane) {
   const views = store.views().filter((v) => {
     const f = teamFilter.trim().toLowerCase();
-    return !f || v.team.code.toLowerCase().includes(f) || v.team.name.toLowerCase().includes(f) || v.team.members.toLowerCase().includes(f);
+    return !f || v.team.name.toLowerCase().includes(f) || v.team.members.toLowerCase().includes(f);
   }).sort((a, b) => (a.team.day ?? 9) - (b.team.day ?? 9) || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || a.team.name.localeCompare(b.team.name));
   pane.innerHTML = `
     <div class="panel" data-keep>
@@ -198,7 +198,7 @@ function renderTeams(pane) {
         <label class="f" style="width:100px"><span class="label">Day</span><select name="day"><option value="">—</option><option>1</option><option>2</option></select></label>
         <label class="f" style="width:100px"><span class="label">Queue #</span><input name="queue_no" type="number" inputmode="numeric"></label>
         <label class="f grow" style="min-width:200px"><span class="label">Members (optional)</span><input name="members" placeholder="Asha, Rohan, Kiran"></label>
-        <button class="primary">Add · get code</button>
+        <button class="primary">Add team</button>
       </form>
       <details style="margin-top:12px"><summary class="label" style="cursor:pointer">Bulk add (paste from a sheet)</summary>
         <p class="muted mono" style="font-size:12px">One team per line: <b>name, category (men/women/mixed or blank), day (1/2 or blank), queue #, members</b>. Tabs work too.</p>
@@ -206,16 +206,16 @@ function renderTeams(pane) {
         <button id="bulkgo" style="margin-top:8px">Add all</button></details>
     </div>
     <div class="row between" style="margin-bottom:10px">
-      <input id="tf" placeholder="Search code, name or member" value="${esc(teamFilter)}" style="max-width:320px" data-keep>
-      <div class="row"><span class="label">${store.teams.size} teams</span><button id="codes" class="sm">Print code slips</button><button id="csv" class="sm">Export CSV</button></div>
+      <input id="tf" placeholder="Search team or member name" value="${esc(teamFilter)}" style="max-width:320px" data-keep>
+      <div class="row"><span class="label">${store.teams.size} teams</span><button id="csv" class="sm">Export CSV</button></div>
     </div>
     <div class="panel plain scroll-x"><table>
-      <thead><tr><th>Code</th><th>Team</th><th>Cat</th><th>Day</th><th>Q#</th><th>Status</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th></tr></thead>
+      <thead><tr><th>Team</th><th>Cat</th><th>Day</th><th>Q#</th><th>Status</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th></tr></thead>
       <tbody>${views.map((v) => `<tr class="click" data-team="${v.team.id}">
-        <td class="display" style="font-size:16px">${esc(v.team.code)}</td><td>${esc(v.team.name)}<div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
+        <td class="display" style="font-size:16px">${esc(v.team.name)}<div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
         <td>${CATS[v.team.category]}</td><td>${v.team.day ?? "?"}</td><td>${v.team.queue_no ?? ''}</td><td>${statusText(v)}</td>
         <td class="num" data-tid="${v.team.id}" data-k="parent"></td><td class="num">${v.penaltySec ? '+' + v.penaltySec + 's' : ''}</td>
-        <td class="num lime" data-tid="${v.team.id}" data-k="total"></td></tr>`).join('') || '<tr><td colspan="9" class="empty">No teams yet.</td></tr>'}</tbody>
+        <td class="num lime" data-tid="${v.team.id}" data-k="total"></td></tr>`).join('') || '<tr><td colspan="8" class="empty">No teams yet.</td></tr>'}</tbody>
     </table></div>`;
   $('#tf').addEventListener('input', (e) => { teamFilter = e.target.value; clearTimeout(renderTeams.t); renderTeams.t = setTimeout(() => { render(); $('#tf')?.focus(); $('#tf')?.setSelectionRange(99, 99); }, 250); });
   $('#addt').addEventListener('submit', async (e) => {
@@ -224,11 +224,9 @@ function renderTeams(pane) {
     const row = { name: fd.name.trim(), category: fd.category || null, day: fd.day ? +fd.day : null, members: fd.members.trim(), queue_no: fd.queue_no ? +fd.queue_no : null };
     const { data, error } = await sb.from('teams').insert(row).select().single();
     if (error) return toast(errMsg(error), true);
-    toast(`${data.name} registered · code ${data.code}`);
+    toast(`${data.name} added`);
     e.target.reset();
     await store.loadAll();
-    modal(`<div class="label lime">Team code</div><div class="display" style="font-size:72px;letter-spacing:.1em;margin:10px 0">${esc(data.code)}</div>
-      <p class="mono">${esc(data.name)} · ${CATS[data.category]} · Day ${data.day ?? "?"}</p><button data-close class="primary">Done</button>`);
   });
   $('#bulkgo').addEventListener('click', async () => {
     const lines = $('#bulk').value.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -244,7 +242,6 @@ function renderTeams(pane) {
     if (ok) $('#bulk').value = '';
   });
   $('#csv').addEventListener('click', () => exportCsv(store.views()));
-  $('#codes').addEventListener('click', printCodes);
   $$('[data-team]', pane).forEach((r) => r.addEventListener('click', () => openTeam(r.dataset.team)));
 }
 
@@ -263,10 +260,10 @@ function printCodes() {
 }
 
 function exportCsv(views) {
-  const head = ['code', 'team', 'category', 'day', 'members', 'status', 'dq', 'race_time', 'paused', 'penalty_s', 'total', ...SEQS.map((s) => s.short), ...SEQS.slice(0, 7).map((s) => `T${s.short}`)];
+  const head = ['team', 'category', 'day', 'members', 'status', 'dq', 'race_time', 'paused', 'penalty_s', 'total', ...SEQS.map((s) => s.short), ...SEQS.slice(0, 7).map((s) => `T${s.short}`)];
   const lines = [head.join(',')];
   for (const v of views) {
-    const cells = [v.team.code, v.team.name, v.team.category, v.team.day, v.team.members, v.status, v.dq ? 'yes' : '', fmt(v.parentMs), fmt(v.pausedMs), v.penaltySec, fmt(v.totalMs),
+    const cells = [v.team.name, v.team.category, v.team.day, v.team.members, v.status, v.dq ? 'yes' : '', fmt(v.parentMs), fmt(v.pausedMs), v.penaltySec, fmt(v.totalMs),
       ...SEQS.map((s) => (v.segTimes[s.seq] ? fmt(v.segTimes[s.seq].ms) : '')),
       ...SEQS.slice(0, 7).map((s) => (v.transitions[s.seq] ? fmt(v.transitions[s.seq].ms) : ''))];
     lines.push(cells.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','));
@@ -309,7 +306,7 @@ function refreshTeamModal(force = false) {
   const allPens = [...store.penalties.values()].filter((p) => p.team_id === tm.id).sort((x, y) => new Date(x.created_at) - new Date(y.created_at));
   box.innerHTML = `
     <div class="row between"><div><div class="label lime">Team · ${CATS[tm.category]} · Day ${tm.day ?? "?"}</div>
-      <div class="row"><span class="display" style="font-size:40px">${esc(tm.code)}</span>${statusText(v)}</div></div>
+      <div class="row"><span class="display" style="font-size:34px">${esc(tm.name)}</span>${statusText(v)}</div></div>
       <button class="ghost sm" data-x>Close</button></div>
     <div class="timers"><div class="timer parent"><div class="label">Race time (net)</div><div class="t" data-tid="${tm.id}" data-k="parent"></div></div>
       <div class="timer"><div class="label">Total incl. +${v.penaltySec}s</div><div class="t" data-tid="${tm.id}" data-k="total"></div></div></div>
@@ -374,10 +371,10 @@ function refreshTeamModal(force = false) {
     q(sb.from('teams').update({ name: fd.name.trim(), category: fd.category || null, day: fd.day ? +fd.day : null, lane: fd.lane || null, report_at: fromLocal(fd.report_at), queue_no: fd.queue_no ? +fd.queue_no : null, members: fd.members, notes: fd.notes }).eq('id', tm.id), 'Team saved');
   });
   $('[data-dq]', box)?.addEventListener('click', async () => {
-    const r = await prompt2({ title: `Disqualify ${tm.code}?`, fields: [{ name: 'reason', label: 'Reason' }], submit: 'Disqualify', danger: true });
-    if (r) rpc('admin_set_dq', { p_team: tm.id, p_dq: true, p_reason: r.reason }, `${tm.code} disqualified`);
+    const r = await prompt2({ title: `Disqualify ${tm.name}?`, fields: [{ name: 'reason', label: 'Reason' }], submit: 'Disqualify', danger: true });
+    if (r) rpc('admin_set_dq', { p_team: tm.id, p_dq: true, p_reason: r.reason }, `${tm.name} disqualified`);
   });
-  $('[data-undq]', box)?.addEventListener('click', () => { if (confirm(`Reinstate ${tm.code}?`)) rpc('admin_set_dq', { p_team: tm.id, p_dq: false, p_reason: null }, 'Reinstated'); });
+  $('[data-undq]', box)?.addEventListener('click', () => { if (confirm(`Reinstate ${tm.name}?`)) rpc('admin_set_dq', { p_team: tm.id, p_dq: false, p_reason: null }, 'Reinstated'); });
   $$('[data-seg]', box).forEach((tr) => {
     const id = tr.dataset.seg;
     $('[data-saveseg]', tr).addEventListener('click', () => {
@@ -390,7 +387,7 @@ function refreshTeamModal(force = false) {
   });
   $('[data-addseg]', box)?.addEventListener('click', async () => {
     const s = SEQS[v.nextSeq - 1];
-    const r = await prompt2({ title: `Add ${s.short} for ${tm.code}`, fields: [
+    const r = await prompt2({ title: `Add ${s.short} for ${tm.name}`, fields: [
       { name: 'post', label: 'Post', type: 'select', options: s.posts.map((p) => [p, p]) },
       { name: 'started_at', label: 'Start', type: 'datetime-local', step: 1, value: toLocal(new Date(now()).toISOString()) },
       { name: 'ended_at', label: 'End (leave empty if still going)', type: 'datetime-local', step: 1, required: false },
@@ -409,7 +406,7 @@ function refreshTeamModal(force = false) {
     $('[data-delpause]', tr).addEventListener('click', () => { if (confirm('Delete this pause? Its time will count again.')) q(sb.from('pauses').delete().eq('id', id), 'Pause deleted'); });
   });
   $('[data-addpen]', box).addEventListener('click', async () => {
-    const r = await prompt2({ title: `Penalty for ${tm.code}`, fields: [
+    const r = await prompt2({ title: `Penalty for ${tm.name}`, fields: [
       { name: 's', label: 'Seconds', type: 'number', step: '0.1', inputmode: 'decimal' }, { name: 'r', label: 'Reason' }] });
     if (r) rpc('add_penalty', { p_code: tm.code, p_seconds: Number(r.s), p_reason: r.r, p_post: 'ADMIN' }, 'Penalty added');
   });
@@ -420,8 +417,8 @@ function refreshTeamModal(force = false) {
   $$('[data-restorepen]', box).forEach((b) => b.addEventListener('click', () => q(sb.from('penalties').update({ deleted_at: null, deleted_by: null, delete_reason: null }).eq('id', b.dataset.restorepen), 'Penalty restored')));
   $('[data-history]', box).addEventListener('click', () => { auditFilter = tm.code; tab = 'audit'; closeModal(); render(); });
   $('[data-delteam]', box).addEventListener('click', async () => {
-    const r = await prompt2({ title: `Delete ${tm.code} and all its timings?`, fields: [{ name: 'c', label: `Type ${tm.code} to confirm` }], submit: 'Delete forever', danger: true });
-    if (r && r.c.trim().toUpperCase() === tm.code) { await q(sb.from('teams').delete().eq('id', tm.id), 'Team deleted'); closeModal(); }
+    const r = await prompt2({ title: `Delete ${tm.name} and all its timings?`, fields: [{ name: 'c', label: `Type the team name to confirm` }], submit: 'Delete forever', danger: true });
+    if (r && r.c.trim().toLowerCase() === tm.name.trim().toLowerCase()) { await q(sb.from('teams').delete().eq('id', tm.id), 'Team deleted'); closeModal(); }
   });
   tick();
 }
@@ -519,7 +516,7 @@ function describe(e) {
 }
 
 async function renderAudit(pane) {
-  pane.innerHTML = `<div class="row between" style="margin-bottom:10px"><select id="af" style="max-width:340px"><option value="">All teams</option>${[...store.teams.values()].sort((a, b) => a.name.localeCompare(b.name)).map((t) => `<option value="${esc(t.code)}" ${t.code === auditFilter ? 'selected' : ''}>${esc(t.code)} · ${esc(t.name)}</option>`).join('')}</select><button class="sm" id="ar">Refresh</button></div>
+  pane.innerHTML = `<div class="row between" style="margin-bottom:10px"><select id="af" style="max-width:340px"><option value="">All teams</option>${[...store.teams.values()].sort((a, b) => a.name.localeCompare(b.name)).map((t) => `<option value="${esc(t.code)}" ${t.code === auditFilter ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select><button class="sm" id="ar">Refresh</button></div>
     <div class="panel plain scroll-x" id="alist"><div class="empty pulse">Loading…</div></div>`;
   $('#ar').onclick = () => renderAudit(pane);
   $('#af').addEventListener('change', (e) => { auditFilter = e.target.value.trim().toUpperCase(); renderAudit(pane); });
