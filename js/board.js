@@ -11,8 +11,7 @@ let rotate = params.get('rotate') === '1';
 let store = null;
 let isPublic = false;
 const CYCLE = ['all', 'men', 'women', 'mixed'];
-const DEFAULT_VIDEO = 'media/gyrox-loop.mp4'; // GYROX loop made with Remotion (video-src/)
-let video = params.get('video') ?? localStorage.getItem('gyrox.board.video') ?? DEFAULT_VIDEO;
+const LOOP_SRC = 'media/gyrox-loop.mp4'; // GYROX loop made with Remotion (video-src/)
 let seenFinish = null;   // team ids already finished when the page loaded (no celebration for those)
 let lastLeader = null;
 const celebQ = [];
@@ -39,8 +38,8 @@ async function boot() {
     </section>
     <footer class="b-foot"><div class="b-ticker" id="foot"></div></footer>
   </div><div class="b-bg" aria-hidden="true"></div><div id="celeb"></div>
-  <div class="b-help">${isPublic ? 'Live · updates every few seconds' : '1–4 category · D day · R rotate · F full screen · V video · M hide video'}</div>`;
-  drawVideo();
+  <div class="b-help">${isPublic ? 'Live · updates every few seconds' : '1–4 category · D day · R rotate · F full screen · video and music: admin → Projector'}</div>`;
+  initMedia();
   if (isPublic) {
     store = publicStore();
     const ok = await store.loadAll().then(() => true, () => false);
@@ -48,7 +47,7 @@ async function boot() {
     setInterval(() => store.loadAll().catch(() => {}), 4000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) store.loadAll().catch(() => {}); });
   } else {
-    store = createStore({ onChange: draw, withProfiles: false });
+    store = createStore({ onChange: () => { draw(); applyBoard(); }, withProfiles: false, extra: ['board_state'] });
     await store.loadAll().catch(() => {});
   }
   draw();
@@ -194,39 +193,124 @@ function confetti(cv, n) {
   })(t0);
 }
 
-// Optional video panel: a YouTube video or playlist link, or a direct .mp4 link.
-function embedFor(u) {
-  if (!u || u === 'off') return null;
-  if (/^[\w./-]+\.(mp4|webm)$/i.test(u)) return { file: u };
+// ---------------------------------------------------------------------------
+// Video panel + music. The GYROX loop plays; the admin's YouTube playlist gives
+// music all the time (hidden player) and cuts in as video on the admin's cue.
+// Controlled from admin → Projector (table board_state).
+// ---------------------------------------------------------------------------
+const BS = { mode: 'auto', loop_sec: 150, clip_sec: 60, playlist: [], idx: 0, playing: true, muted: false, volume: 80 };
+let bs = { ...BS };
+let yt = null, ytReady = false, ytKey = '', ytState = -1, gesture = false, showing = 'loop', lastNow = '', lastBeat = 0;
+
+export function ytParse(u) {
   try {
-    const x = new URL(u);
+    const x = new URL(u.trim());
     const list = x.searchParams.get('list');
-    let id = x.hostname.includes('youtu.be') ? x.pathname.slice(1) : x.searchParams.get('v') || (x.pathname.match(/\/(embed|shorts|live)\/([\w-]+)/) || [])[2];
-    const q = 'autoplay=1&loop=1&rel=0&modestbranding=1&playsinline=1';
-    if (list) return { yt: `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(list)}&${q}` };
-    if (id) return { yt: `https://www.youtube.com/embed/${encodeURIComponent(id)}?${q}&playlist=${encodeURIComponent(id)}` };
-    if (/\.(mp4|webm|mov)(\?|$)/i.test(x.pathname)) return { file: u };
-  } catch { /* not a URL */ }
+    const v = x.hostname.includes('youtu.be') ? x.pathname.slice(1) : x.searchParams.get('v') || (x.pathname.match(/\/(embed|shorts|live)\/([\w-]+)/) || [])[2];
+    if (v) return { video: v, list };
+    if (list) return { list };
+  } catch { /* not a link */ }
   return null;
 }
-function drawVideo() {
+
+function initMedia() {
   const box = $('#vid');
   if (!box) return;
-  const e = embedFor(video);
-  document.body.classList.toggle('has-vid', !!e);
-  box.innerHTML = !e ? '' : `<div class="b-vid">${e.yt
-    ? `<iframe src="${esc(e.yt)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen title="Video"></iframe>`
-    : `<video src="${esc(e.file)}" autoplay loop muted playsinline></video>`}</div>`;
+  document.body.classList.add('has-vid');
+  box.innerHTML = `<div class="b-vid show-loop" id="bvid">
+    <video id="loopv" src="${LOOP_SRC}" autoplay loop muted playsinline></video>
+    <div id="ytwrap"><div id="ytp"></div></div>
+    ${isPublic ? '' : '<button id="snd" class="b-snd">Click anywhere for music</button>'}</div>`;
+  if (isPublic) return;
+  const go = () => { gesture = true; $('#snd')?.remove(); applyBoard(); };
+  document.addEventListener('click', go, { once: true });
+  document.addEventListener('keydown', go, { once: true });
+  window.onYouTubeIframeAPIReady = () => {
+    yt = new window.YT.Player('ytp', {
+      width: '100%', height: '100%',
+      playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1 },
+      events: {
+        onReady: () => { ytReady = true; applyBoard(); },
+        onStateChange: (e) => { ytState = e.data; if (e.data === 0) trackEnded(); reportNow(); },
+        onError: () => trackEnded(),
+      },
+    });
+  };
+  const sc = document.createElement('script');
+  sc.src = 'https://www.youtube.com/iframe_api';
+  document.head.append(sc);
+  setInterval(phaseTick, 1000);
+}
+
+function readBs() { return { ...BS, ...(store?.board_state?.get(1)?.state || {}) }; }
+
+function applyBoard() {
+  if (isPublic || !store?.board_state) return;
+  bs = readBs();
+  phaseTick();
+  if (!ytReady) return;
+  const list = bs.playlist || [];
+  if (!list.length) { if (ytState === 1) yt.pauseVideo(); return; }
+  const idx = ((bs.idx % list.length) + list.length) % list.length;
+  const e = ytParse(list[idx].url);
+  const key = `${idx}|${list[idx].url}`;
+  if (key !== ytKey && e) {
+    ytKey = key;
+    if (e.list && !e.video) yt.loadPlaylist({ list: e.list, listType: 'playlist' });
+    else if (e.list) yt.loadPlaylist({ list: e.list, listType: 'playlist' });
+    else yt.loadVideoById(e.video);
+  }
+  if (gesture && !bs.muted) { yt.unMute(); yt.setVolume(Number(bs.volume) || 80); } else yt.mute();
+  if (bs.playing && ytState !== 1 && ytState !== 3) yt.playVideo();
+  if (!bs.playing && ytState === 1) yt.pauseVideo();
+}
+
+// At the end of a video (or a whole YouTube playlist), move to the next item.
+function trackEnded() {
+  const list = bs.playlist || [];
+  if (!list.length) return;
+  try {
+    const pl = yt.getPlaylist?.();
+    if (pl && pl.length && yt.getPlaylistIndex() < pl.length - 1) return; // YouTube moves on by itself
+  } catch { /* ignore */ }
+  if (list.length === 1) { ytKey = ''; applyBoard(); return; }
+  const next = { ...readBs(), idx: (bs.idx + 1) % list.length };
+  sb.from('board_state').update({ state: next, updated_at: new Date().toISOString() }).eq('id', 1).then(() => store.loadAll());
+}
+
+// Which one is on screen: the GYROX loop or the music video.
+function phaseTick() {
+  const has = (bs.playlist || []).length > 0 && ytReady;
+  let want = 'loop';
+  if (has && bs.mode === 'clips') want = 'clips';
+  else if (has && bs.mode === 'auto') {
+    const L = Math.max(5, +bs.loop_sec || 150), C = Math.max(5, +bs.clip_sec || 60);
+    want = (Date.now() / 1000) % (L + C) < L ? 'loop' : 'clips';
+  }
+  if (want !== showing) {
+    showing = want;
+    const v = $('#bvid');
+    if (v) { v.classList.toggle('show-loop', want === 'loop'); v.classList.toggle('show-clips', want === 'clips'); }
+  }
+  reportNow();
+}
+
+// Tell the admin page what is on screen (and that the projector is on).
+function reportNow() {
+  if (isPublic || !store?.board_state) return;
+  let title = '';
+  try { title = yt?.getVideoData?.()?.title || ''; } catch { /* ignore */ }
+  const now = { showing, title, playing: ytState === 1, sound: gesture && !bs.muted, idx: bs.idx };
+  const sig = JSON.stringify(now);
+  if (sig === lastNow && Date.now() - lastBeat < 20000) return;
+  lastNow = sig; lastBeat = Date.now();
+  sb.from('board_state').update({ now: { ...now, t: new Date().toISOString() } }).eq('id', 1).then(() => {});
 }
 
 document.addEventListener('keydown', (e) => {
   if (e.key >= '1' && e.key <= '4') { cat = CYCLE[+e.key - 1]; draw(); }
   else if (e.key.toLowerCase() === 'd') { day = day === 'all' ? '1' : day === '1' ? '2' : 'all'; draw(); }
   else if (e.key.toLowerCase() === 'r') { rotate = !rotate; }
-  else if (e.key.toLowerCase() === 'v') {
-    const u = window.prompt('Paste a YouTube video or playlist link (or an .mp4 link). Empty = the GYROX loop, off = no video.', video || '');
-    if (u !== null) { video = u.trim() || DEFAULT_VIDEO; localStorage.setItem('gyrox.board.video', video); drawVideo(); draw(); }
-  } else if (e.key.toLowerCase() === 'm') { const v = $('#vid'); v.hidden = !v.hidden; document.body.classList.toggle('has-vid', !v.hidden && !!embedFor(video)); draw(); }
   else if (e.key.toLowerCase() === 'f') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
 });
 window.addEventListener('resize', () => draw());

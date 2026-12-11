@@ -91,8 +91,8 @@ function render() {
     (v.status === 'transition' && v.nextSeq === mySeq) || (v.current && v.current.seq === mySeq - 1)
   )).sort((a, b) => (a.status === 'transition' ? -1 : 1) - (b.status === 'transition' ? -1 : 1));
   const recent = views.filter((v) => !here.includes(v) && !coming.includes(v) && v.segs.some((s) => s.post === post && s.ended_at && t - new Date(s.ended_at) < 10 * 60000) && v.status !== 'finished');
-  const finishedHere = views.filter((v) => mySeq === 8 && v.status === 'finished' && t - v.finish < 10 * 60000);
-  const focus = focusId ? views.find((v) => v.team.id === focusId) : null;
+  const finishedHere = []; // finished teams leave the volunteer lists (admin handles any later change)
+  const focus = focusId ? views.find((v) => v.team.id === focusId && v.status !== 'finished') : null;
   const sq = SEQS[mySeq - 1];
 
   if (mode === 'simple') { renderSimple(views, here, coming, t); return; }
@@ -117,6 +117,7 @@ function render() {
       if (!q) return;
       const tm = store.teamByName(q);
       if (!tm) { toast(`No single team matches "${q}". Pick it from the list.`, true); return; }
+      if (store.view(tm).status === 'finished') { toast(`${tm.name} has finished. Ask the admin if its times need a change.`, true); return; }
       focusId = tm.id;
       $('#code').value = '';
       $('#code').blur();
@@ -156,7 +157,7 @@ function fillPicker(views, coming, here) {
   if (!sel || document.activeElement === sel) return; // don't rebuild while someone is picking
   const opt = (v) => `<option value="${v.team.id}">${esc(v.team.name)} (${CATS[v.team.category]}, D${v.team.day ?? "?"})</option>`;
   const dl = $('#tnames');
-  if (dl) { const h = [...store.teams.values()].map((t) => `<option value="${esc(t.name)}">`).join(''); if (dl.dataset.sig !== h) { dl.innerHTML = h; dl.dataset.sig = h; } }
+  if (dl) { const h = views.filter((v) => v.status !== 'finished' && !v.dq).map((v) => `<option value="${esc(v.team.name)}">`).join(''); if (dl.dataset.sig !== h) { dl.innerHTML = h; dl.dataset.sig = h; } }
   // At the start lanes, teams the desk has called (but not started) count as coming.
   const called = seqForPost(post) === 1 ? views.filter((v) => v.status === 'waiting' && !v.dq && v.team.called_at && laneOk(v, post)) : [];
   const near = [...here, ...coming, ...called];
@@ -358,7 +359,7 @@ function renderSimple(views, here, coming, t) {
   const called = mySeq === 1 ? views.filter((v) => v.status === 'waiting' && !v.dq && v.team.called_at && laneOk(v, post))
     .sort((a, b) => new Date(a.team.called_at) - new Date(b.team.called_at)) : [];
   const waiting = [...coming, ...called];
-  const byId = (id) => views.find((v) => v.team.id === id);
+  const byId = (id) => views.find((v) => v.team.id === id && v.status !== 'finished');
   const main = (focusId && byId(focusId)) || (doneId && byId(doneId)) || here[0] || waiting[0] || null;
   if (main && main.team.id === doneId && main.current?.post === post) doneId = null;
 
@@ -388,6 +389,7 @@ function renderSimple(views, here, coming, t) {
       if (!q) return;
       const tm = store.teamByName(q);
       if (!tm) { toast(`No single team matches "${q}". Pick it from the list.`, true); return; }
+      if (store.view(tm).status === 'finished') { toast(`${tm.name} has finished. Ask the admin if its times need a change.`, true); return; }
       focusId = tm.id; doneId = null;
       $('#code').value = ''; $('#code').blur();
       $('.s-find').open = false;

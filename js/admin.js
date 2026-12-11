@@ -3,6 +3,7 @@ import {
   SEQS, POSTS, seqForPost, CATS, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar,
 } from './core.js';
 import { renderRace, startLoop, extraTables } from './racecontrol.js';
+import { renderProjector } from './projector.js';
 
 const app = $('#app');
 const bar = $('#bar');
@@ -44,7 +45,7 @@ function renderBar() {
   $('#so').onclick = signOut;
 }
 
-const TABS = [['race', 'Race control'], ['queue', 'Course'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['staff', 'Volunteers'], ['audit', 'Audit log']];
+const TABS = [['race', 'Race control'], ['queue', 'Course'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['proj', 'Projector'], ['staff', 'Volunteers'], ['audit', 'Audit log']];
 
 // Live updates re-draw the page every few seconds. Carry over anything the admin has typed or
 // picked but not saved yet (e.g. the Category dropdown in "Register a team"), so it is not reset.
@@ -87,7 +88,7 @@ function render() {
   app.innerHTML = `<nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${l}</button>`).join('')}</nav><div id="pane"></div>`;
   $$('[data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; localStorage.setItem('gyrox.admin.tab', tab); render(); }));
   const pane = $('#pane');
-  ({ race: (p) => renderRace(p, { store, me, render, openTeam }), queue: renderQueue, teams: renderTeams, results: renderResults, staff: renderStaff, audit: renderAudit })[tab](pane);
+  ({ race: (p) => renderRace(p, { store, me, render, openTeam }), queue: renderQueue, teams: renderTeams, results: renderResults, proj: (p) => renderProjector(p, { store }), staff: renderStaff, audit: renderAudit })[tab](pane);
   kept();
   refreshTeamModal();
   tick();
