@@ -14,6 +14,10 @@ const WALK = [0.5, 0.3, 1.0];            // MPH door -> next station start (typ,
 const RESET = [0.5, 0.5, 0.5, 0.3];      // changeover after a team leaves a station
 const SIG_F = 0.18, SIG_N = 0.10;        // team-to-team spread, segment noise (log scale)
 const isStation = (seq) => seq % 2 === 1;
+// Practice speed (simulation only): cfg.sim_speed = 6 makes every expected time 6x shorter,
+// so a short practice run predicts, releases and alerts at the pace volunteers actually tap.
+let speed = 1;
+export const simSpeed = () => speed;
 
 export const DEFAULT_CFG = {
   day_dates: { 1: '2026-12-14', 2: '2026-12-15' }, start_time: '18:00', first_start_after_min: 30,
@@ -30,12 +34,20 @@ export function cfgOf(store) {
     for (const k of Object.keys(cfg.day_dates)) if (k !== String(cfg.sim_day) && cfg.day_dates[k] === cfg.sim_date) cfg.day_dates[k] = null;
     if (cfg.sim_start) cfg.start_time = cfg.sim_start;
   }
+  speed = cfg.sandbox && Number(cfg.sim_speed) > 1 ? Number(cfg.sim_speed) : 1;
+  if (speed > 1) {
+    // Only the in-memory copy changes; the saved settings stay real.
+    for (const k of ['walkup_sec', 'min_gap_sec']) cfg[k] = Math.round(cfg[k] / speed);
+    for (const k of ['pair_every_min', 'first_start_after_min', 'warmup_min', 'call_before_min', 'late_after_min']) cfg[k] = Math.round((cfg[k] / speed) * 10) / 10;
+  }
   return cfg;
 }
 
 // Segment times learned from today's finished segments (blended with the estimates).
 export function calibrate(views) {
-  return SEG0.map(([typ, best, slow], i) => {
+  const k0 = 1 / speed;
+  return SEG0.map(([typ0, best0, slow0], i) => {
+    const typ = typ0 * k0, best = best0 * k0, slow = slow0 * k0;
     const xs = views.filter((v) => !v.dq && v.segTimes[i + 1] && !v.segTimes[i + 1].live).map((v) => v.segTimes[i + 1].ms / MIN).sort((a, b) => a - b);
     if (!xs.length) return [typ, best, slow];
     const med = xs[Math.floor(xs.length / 2)];
@@ -86,10 +98,10 @@ export function windows(v, t, z, seg = SEG0, opts = {}) {
       if (i === k && opts.start) { aLo = opts.start[0] / MIN; aHi = opts.start[1] / MIN; loT = aLo + dlo; hiT = aHi + dhi; }
       else if (i === k && segStart != null) { aLo = aHi = segStart; loT = Math.max(aLo + dlo, T + 0.05); hiT = Math.max(aHi + dhi, T + 0.3); }
       else {
-        if (i === k && walking) { aLo = T; aHi = T + WALK[2]; } else { aLo = loT + WALK[1]; aHi = hiT + WALK[2]; }
+        if (i === k && walking) { aLo = T; aHi = T + WALK[2] / speed; } else { aLo = loT + WALK[1] / speed; aHi = hiT + WALK[2] / speed; }
         loT = aLo + dlo; hiT = aHi + dhi;
       }
-      win[(i >> 1) + 1] = [aLo * MIN, (hiT + RESET[i >> 1]) * MIN];
+      win[(i >> 1) + 1] = [aLo * MIN, (hiT + RESET[i >> 1] / speed) * MIN];
     } else if (i === k && segStart != null) { loT = Math.max(segStart + dlo, T); hiT = Math.max(segStart + dhi, T + 0.3); }
     else { loT += dlo; hiT += dhi; }
   }

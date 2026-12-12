@@ -262,12 +262,14 @@ export function renderRace(pane, c) {
         <button class="sm ghost" data-edit="${v.team.id}">…</button></td></tr>`;
   }).join('');
 
-  const settings = `<details style="margin-top:8px"><summary class="label" style="cursor:pointer">Timing settings</summary>
+  // The form always shows and saves the real settings, never the sped-up practice copy.
+  const real = { ...DEFAULT_CFG, ...(ctx.store.event_config?.get(1)?.cfg || {}) };
+  const settings = `<details style="margin-top:8px"><summary class="label" style="cursor:pointer">Timing settings${cfg.sandbox && Number(real.sim_speed) > 1 ? ` · real values (practice runs ${Number(real.sim_speed)}x faster)` : ''}</summary>
     <form id="cfgf" class="row" style="margin-top:10px;align-items:flex-end" data-keep>
       ${[['d1', 'Day 1 date', cfg.day_dates?.[1], 'date'], ['d2', 'Day 2 date', cfg.day_dates?.[2], 'date'], ['start_time', 'First report', cfg.start_time, 'time'],
-        ['pair_every_min', 'Pair every (min)', cfg.pair_every_min], ['first_start_after_min', 'First start after (min)', cfg.first_start_after_min],
-        ['warmup_min', 'Warm-up (min)', cfg.warmup_min], ['call_before_min', 'Call-up msg before (min)', cfg.call_before_min], ['late_after_min', 'Late msg after (min)', cfg.late_after_min],
-        ['min_gap_sec', 'Min gap between starts (s)', cfg.min_gap_sec], ['walkup_sec', 'Walk to start (s)', cfg.walkup_sec], ['group_name', 'WhatsApp group', cfg.group_name, 'text']]
+        ['pair_every_min', 'Pair every (min)', real.pair_every_min], ['first_start_after_min', 'First start after (min)', real.first_start_after_min],
+        ['warmup_min', 'Warm-up (min)', real.warmup_min], ['call_before_min', 'Call-up msg before (min)', real.call_before_min], ['late_after_min', 'Late msg after (min)', real.late_after_min],
+        ['min_gap_sec', 'Min gap between starts (s)', real.min_gap_sec], ['walkup_sec', 'Walk to start (s)', real.walkup_sec], ['group_name', 'WhatsApp group', cfg.group_name, 'text']]
         .map(([k, l, val, type]) => `<label class="f" style="width:150px"><span class="label">${l}</span><input name="${k}" type="${type || 'number'}" value="${esc(val ?? '')}"></label>`).join('')}
       ${[['auto_release', 'Auto-release'], ['auto_msgs', 'Timed messages'], ['msg_release', 'Message on release']].map(([k, l]) => `<label class="row" style="gap:6px"><input type="checkbox" name="${k}" ${cfg[k] ? 'checked' : ''}> ${l}</label>`).join('')}
       <button class="primary">Save settings</button></form>

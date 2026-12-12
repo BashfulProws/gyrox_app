@@ -7,7 +7,7 @@
 // (60 s, "Equipment issue"), one +10 s penalty.
 // ---------------------------------------------------------------------------
 import { sb, now, simOn, toast, errMsg, SEQS } from './core.js';
-import { cfgOf, deskState, todayDay, calibrate, chooseLane } from './sched.js';
+import { cfgOf, deskState, todayDay, calibrate, chooseLane, simSpeed } from './sched.js';
 import { allPlans, onDuty } from './alloc.js';
 
 const MIN = 60000;
@@ -54,7 +54,7 @@ async function step() {
     if (!lateTeam && dayViews.length > 3) lateTeam = dayViews.sort((a, b) => new Date(a.team.report_at) - new Date(b.team.report_at))[3].team.id;
     if (free('DESK')) {
       for (const v of dayViews) {
-        const due = new Date(v.team.report_at).getTime() + (v.team.id === lateTeam ? 12 * MIN : -Math.random() * 3 * MIN);
+        const due = new Date(v.team.report_at).getTime() + (v.team.id === lateTeam ? (12 * MIN) / simSpeed() : (-Math.random() * 3 * MIN) / simSpeed());
         if (!v.team.arrived_at && !v.raceStart && t >= due) { await rpc('desk_set', { p_team: v.team.id, p_action: 'arrive' }); acted++; }
       }
     }
@@ -81,7 +81,7 @@ async function step() {
       const arriving = pl.expected.filter((x) => x.state === 'arriving' && !x.paused);
       const first = arriving[0];
       if (first && (post[0] === 'R' || !pl.here.length)) {
-        const wait = SEQS[pl.seq - 1].run ? 15000 : pl.seq === 1 ? 60000 : 30000; // walk to the post
+        const wait = (SEQS[pl.seq - 1].run ? 15000 : pl.seq === 1 ? 60000 : 30000) / simSpeed(); // walk to the post
         if (since(`go:${first.v.team.id}:${pl.seq}`, t) >= wait) {
           await rpc('start_segment', { p_code: first.v.team.code, p_post: post }); acted++;
         }
@@ -92,7 +92,7 @@ async function step() {
     const onS2 = views.find((v) => v.current?.seq === 3 && !v.openPause && free(v.current.post));
     if (!pausedTeam && onS2) { pausedTeam = onS2.team.id; await rpc('pause_team', { p_code: onS2.team.code, p_post: onS2.current.post, p_reason: 'Equipment issue (auto-play)' }); acted++; }
     const pv = pausedTeam && views.find((v) => v.team.id === pausedTeam && v.openPause && free(v.openPause.post || ''));
-    if (pv && t - new Date(pv.openPause.paused_at).getTime() > 60000) { await rpc('resume_team', { p_code: pv.team.code }); acted++; }
+    if (pv && t - new Date(pv.openPause.paused_at).getTime() > 60000 / simSpeed()) { await rpc('resume_team', { p_code: pv.team.code }); acted++; }
     const onS3 = views.find((v) => v.current?.seq === 5 && free(v.current.post));
     if (!penTeam && onS3) { penTeam = onS3.team.id; await rpc('add_penalty', { p_code: onS3.team.code, p_seconds: 10, /* = PENALTY_SEC */ p_reason: 'Incomplete laps or reps (auto-play)', p_post: onS3.current.post }); acted++; }
 
