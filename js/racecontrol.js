@@ -2,7 +2,7 @@
 // RACE CONTROL (admin): arrival desk, smart release into lanes, schedule drift,
 // and the WhatsApp outbox (every message waits for an admin's Send tap).
 // ---------------------------------------------------------------------------
-import { sb, now, fmt, $, $$, esc, toast, errMsg, prompt2 } from './core.js';
+import { sb, now, penCell, fmt, $, $$, esc, toast, errMsg, prompt2 } from './core.js';
 import { DEFAULT_CFG, cfgOf, calibrate, chooseLane, deskState, laneOf, plannedReport, plannedStart, todayDay, hhmm, dayStart } from './sched.js';
 
 const MIN = 60000;
@@ -287,7 +287,7 @@ export function renderRace(pane, c, mode = 'live') {
         ${v.current ? `<span class="mono muted" style="font-size:11px">${esc(v.current.post)}</span>` : ''}
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}</td>
       <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
-      <td class="num red">${v.penaltySec ? '+' + v.penaltySec + 's' : ''}</td>
+      <td class="num red">${penCell(v)}</td>
       <td class="num lime" data-tid="${v.team.id}" data-k="total"></td>
       ${rcDay === '—' ? `<td class="num" style="white-space:nowrap"><button class="sm" data-setday="${v.team.id}" data-d="1">Day 1</button> <button class="sm" data-setday="${v.team.id}" data-d="2">Day 2</button></td>` : ''}</tr>`;
   }).join('');

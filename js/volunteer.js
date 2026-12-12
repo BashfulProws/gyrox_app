@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // VOLUNTEER PAGE: one simple screen.
 //   Sign in -> straight to the account's fixed station (on duty automatically).
-//   Station · big timer · Start · Stop · Penalties (coming later). Nothing else.
+//   Station · big timer · Start · Stop · Penalty counter (taps only; 10 s each is added at the finish).
 // The team at the post is picked automatically, as before (the team the desk sent
 // to this lane, or the team that just left the previous post); team identification
 // by the volunteer is still to be decided and is not part of this page.
@@ -109,6 +109,8 @@ function render() {
   const canStart = !!next && !next.openPause && (!busy || isRun(post));
   const extra = here.slice(1); // more than one team on a run at once: each keeps its own timer
 
+  // Penalties are only counted here (no time is added on this phone); the 10 s each are added at the finish.
+  const pens = main?.current ? [...store.penalties.values()].filter((x) => x.segment_id === main.current.id && !x.deleted_at).length : 0;
   let line = 'Waiting for the next team';
   if (main) line = main.openPause ? `${main.team.name} · paused by the admin` : main.team.name;
   else if (next) line = `Next: ${next.team.name}${next.openPause ? ' (paused by the admin)' : ''}`;
@@ -122,7 +124,11 @@ function render() {
         <button class="danger sm" data-stop="${esc(v.team.code)}" ${v.openPause ? 'disabled' : ''}>Stop</button></div>`).join('')}
       ${busy && next && !main ? `<p class="mono amber v1-note">${esc(post)} is busy with ${esc(busy)}.</p>` : ''}
       ${last ? `<p class="mono muted v1-note">Last: ${esc(last.name)} ${fmt(last.ms)}</p>` : ''}
-      <div class="v1-pen"><b>Penalties</b><span>Coming later</span></div>
+      <div class="v1-pen">
+        <div class="v1-pc"><span class="v1-pl">Penalty</span><b class="v1-pn">${pens ? pens : '–'}</b></div>
+        <button class="v1-pbtn" id="pen" ${main && !main.openPause ? '' : 'disabled'}>Add penalty</button>
+        <button class="ghost v1-pundo" id="penundo" ${main && pens ? '' : 'disabled'}>Undo</button>
+      </div>
     </div>
     <div class="v1-btns">
       <button class="go" id="start" ${canStart && (!main || isRun(post)) ? '' : 'disabled'}>Start</button>
@@ -130,6 +136,8 @@ function render() {
     </div>`;
   $('#start').addEventListener('click', () => next && act('start', next));
   $('#stop').addEventListener('click', () => main && act('stop', main));
+  $('#pen').addEventListener('click', () => main && penalty('penalty_tap', main));
+  $('#penundo').addEventListener('click', () => main && penalty('penalty_undo', main));
   $$('[data-stop]', app).forEach((b) => b.addEventListener('click', () => act('stop', views.find((v) => v.team.code === b.dataset.stop))));
   tick();
 }
@@ -143,6 +151,18 @@ function tick() {
     const v = store.view(tm, t);
     el.textContent = fmt(v.current ? v.segTimes[v.current.seq].ms : null);
   });
+}
+
+async function penalty(fn, v) {
+  if (!v || working.has('pen' + v.team.id)) return;
+  working.add('pen' + v.team.id);
+  try {
+    const { data, error } = await sb.rpc(fn, { p_code: v.team.code, p_post: post });
+    if (error) { toast(errMsg(error), true); checkSession(); return; }
+    toast(fn === 'penalty_tap' ? `Penalty ${data} for ${v.team.name}` : `Penalty undone (${data} left)`);
+    await store.loadAll().catch(() => {});
+    render();
+  } finally { working.delete('pen' + v.team.id); }
 }
 
 const working = new Set();

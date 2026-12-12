@@ -16,6 +16,7 @@ export const SEQS = [1, 2, 3, 4, 5, 6, 7, 8].map((seq) => {
   const run = seq % 2 === 0;
   return { seq, n, run, short: run ? `Run ${n}` : `S${n}`, name: run ? `1 km Run ${n}` : STATIONS[n - 1], posts: run ? [`AR${n}`, `BR${n}`] : [`A${n}`, `B${n}`] };
 });
+export const penCell = (v) => (v.penaltyCount ? `${v.penaltyCount} (+${v.penaltySec}s)` : '');
 export const PENALTY_SEC = 10; // every penalty is 10 seconds (Goutam, 12 Dec)
 // Two lanes, each with its own stations and its own 1 km runs: lane A = A1-A4 + AR1-AR4,
 // lane B = B1-B4 + BR1-BR4. Every station or run a team does is its own record
@@ -108,7 +109,9 @@ export function computeTeam(team, segs = [], pauses = [], pens = [], t = now()) 
   const nextSeq = finish ? null : current ? current.seq : (last ? last.seq + 1 : 1);
   return {
     team, segs: s, pauses: ps, pens: activePens, status, current, openPause, raceStart, finish,
-    parentMs, pausedMs, segTimes, transitions, penaltySec, totalMs: parentMs + penaltySec * 1000,
+    parentMs, pausedMs, segTimes, transitions, penaltySec, penaltyCount: activePens.length, rawMs: parentMs,
+    // Penalties are added to the final time only once the team has finished.
+    totalMs: finish ? parentMs + penaltySec * 1000 : parentMs,
     nextSeq, doneCount: s.filter((x) => x.ended_at).length, dq: !!team?.dq,
   };
 }

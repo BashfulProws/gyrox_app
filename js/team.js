@@ -72,7 +72,7 @@ function draw() {
       ${v.raceStart && tm.lane ? `<div class="mono muted" style="font-size:12px;margin-top:6px">Lane ${esc(tm.lane)} · stay in it for every station</div>` : ''}
       <div class="timers">
         <div class="timer parent ${v.openPause ? 'paused' : ''}"><div class="label">Race time</div><div class="t" id="tp">${fmt(v.parentMs)}</div></div>
-        <div class="timer"><div class="label">With penalties</div><div class="t" id="tt">${fmt(v.totalMs)}</div></div>
+        <div class="timer"><div class="label">${v.status === 'finished' ? 'Final time' : 'Race time + penalties'}</div><div class="t" id="tt">${fmt(v.totalMs)}</div></div>
       </div>
       ${tm.dq && tm.dq_reason ? `<p class="red mono">${esc(tm.dq_reason)}</p>` : ''}
       ${v.pausedMs ? `<div class="mono muted" style="font-size:12px">Paused time not counted: ${fmt(v.pausedMs)}</div>` : ''}
