@@ -250,19 +250,30 @@ html, body { overflow-x: hidden; }
   .cc-stats .cc-stat { min-width: 0; padding: 6px 4px; }
 }
 
-/* Volunteer page: one screen (station, timer, Start, Stop, Penalties) */
-.v1 { display: flex; flex-direction: column; gap: 14px; padding-top: 6px; }
-.v1-post { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.v1-post .display { font-size: 56px; line-height: 1; }
-.v1-name { font-family: var(--mono); font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-.v1-clock { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: clamp(64px, 22vw, 120px); line-height: 1; text-align: center; padding: 28px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); }
+/* Volunteer page: one screen (station, timer, Start, Stop, Penalties).
+   Built for a phone held in one hand outdoors: maximum contrast, one huge number,
+   Start and Stop pinned to the bottom edge where the thumb rests. */
+main.narrow:has(.v1) { padding-bottom: 150px; }
+.v1 { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.v1-post { display: flex; align-items: baseline; gap: 14px; }
+.v1-code { font-family: var(--display, inherit); font-weight: 800; font-style: italic; font-size: 64px; line-height: 1; color: var(--lime); }
+.v1-name { font-size: 19px; font-weight: 600; line-height: 1.2; color: #fff; }
+.v1-clock { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: -.02em; font-size: clamp(76px, 25vw, 150px); line-height: 1; text-align: center; padding: 34px 0 30px; color: #6b6b72; border-top: 3px solid var(--line); border-bottom: 3px solid var(--line); }
 .v1-clock.on { color: var(--lime); border-color: var(--lime); }
 .v1-clock.paused { color: var(--amber); border-color: var(--amber); }
-.v1-team { text-align: center; font-size: 18px; min-height: 24px; }
-.v1-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.v1-btns button, .v1-btns button.huge { min-height: 84px; font-size: 24px; margin-top: 0; padding: 12px; }
-.v1-btns button:disabled { opacity: .3; }
+.v1-team { text-align: center; font-size: 24px; font-weight: 600; color: #fff; min-height: 32px; overflow-wrap: anywhere; }
 .v1-row { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; border-radius: var(--radius); }
-.v1-row b { flex: 1; }
-.v1-note { margin: 0; text-align: center; font-size: 13px; }
-.v1-pen { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 6px; }
+.v1-row b { flex: 1; font-size: 18px; }
+.v1-note { margin: 0; text-align: center; font-size: 15px; }
+.v1-pen { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 8px; color: var(--muted); font-size: 15px; }
+.v1-pen b { color: #fff; font-weight: 600; font-size: 17px; }
+.v1-btns { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg) 78%, rgba(11,11,12,0)); max-width: 640px; margin: 0 auto; }
+.v1-btns button { min-height: 104px; font-size: 32px; font-weight: 800; letter-spacing: .01em; border-radius: 14px; margin: 0; padding: 12px; width: auto; }
+.v1-btns button.go { background: var(--lime); color: #0b0b0c; border-color: var(--lime); }
+.v1-btns button.danger { background: #ff4d4d; color: #fff; border-color: #ff4d4d; }
+.v1-btns button:disabled { opacity: .28; }
+.v1-btns button:not(:disabled):active { transform: scale(.98); }
+@media (prefers-reduced-motion: reduce) { .v1-btns button:not(:disabled):active { transform: none; } }
+tr[data-user] td { padding-top: 10px; padding-bottom: 10px; }
+tr[data-user] .display { font-size: 20px; }
+body:has(.v1) #toasts { bottom: 150px; }

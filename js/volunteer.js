@@ -57,7 +57,7 @@ async function heartbeat() {
   await sb.from('station_presence').update({ last_seen: new Date(now()).toISOString() }).eq('id', presenceId).is('signed_out_at', null);
 }
 
-const stationName = (p) => { const s = SEQS[seqForPost(p) - 1]; return s.run ? `1 km run ${s.n} · lane ${laneOfPost(p)}` : `${s.name} · lane ${laneOfPost(p)}`; };
+const stationName = (p) => { const s = SEQS[seqForPost(p) - 1]; return s.run ? `1 km run ${s.n}, lane ${laneOfPost(p)}` : `${s.name}, lane ${laneOfPost(p)}`; };
 
 // Teams for this post: on it now (oldest first), and the team due here next.
 function teamsHere(views) {
@@ -98,18 +98,18 @@ function render() {
 
   app.innerHTML = `
     <div class="v1">
-      <div class="v1-post"><span class="display lime">${esc(post)}</span><span class="v1-name">${esc(stationName(post))}</span></div>
+      <div class="v1-post"><span class="v1-code">${esc(post)}</span><span class="v1-name">${esc(stationName(post))}</span></div>
       <div class="v1-clock ${main ? (main.openPause ? 'paused' : 'on') : ''}" ${main ? `data-tid="${main.team.id}"` : ''}>${main ? '' : '0:00.0'}</div>
       <div class="v1-team">${esc(line)}</div>
-      <div class="v1-btns">
-        <button class="go huge" id="start" ${canStart && (!main || isRun(post)) ? '' : 'disabled'}>Start${main && next && isRun(post) ? ` ${esc(next.team.name)}` : ''}</button>
-        <button class="danger huge" id="stop" ${main && !main.openPause ? '' : 'disabled'}>Stop</button>
-      </div>
       ${extra.map((v) => `<div class="v1-row"><b>${esc(v.team.name)}</b><span class="mono" data-tid="${v.team.id}"></span>
         <button class="danger sm" data-stop="${esc(v.team.code)}" ${v.openPause ? 'disabled' : ''}>Stop</button></div>`).join('')}
       ${busy && next && !main ? `<p class="mono amber v1-note">${esc(post)} is busy with ${esc(busy)}.</p>` : ''}
       ${last ? `<p class="mono muted v1-note">Last: ${esc(last.name)} ${fmt(last.ms)}</p>` : ''}
-      <div class="v1-pen"><div class="label">Penalties</div><p class="mono muted" style="margin:6px 0 0;font-size:13px">Coming later.</p></div>
+      <div class="v1-pen"><b>Penalties</b><span>Coming later</span></div>
+    </div>
+    <div class="v1-btns">
+      <button class="go" id="start" ${canStart && (!main || isRun(post)) ? '' : 'disabled'}>Start</button>
+      <button class="danger" id="stop" ${main && !main.openPause ? '' : 'disabled'}>Stop</button>
     </div>`;
   $('#start').addEventListener('click', () => next && act('start', next));
   $('#stop').addEventListener('click', () => main && act('stop', main));
