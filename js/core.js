@@ -16,6 +16,13 @@ export const SEQS = [1, 2, 3, 4, 5, 6, 7, 8].map((seq) => {
   const run = seq % 2 === 0;
   return { seq, n, run, short: run ? `Run ${n}` : `S${n}`, name: run ? `1 km Run ${n}` : STATIONS[n - 1], posts: run ? [`AR${n}`, `BR${n}`] : [`A${n}`, `B${n}`] };
 });
+// Per type: [{ name, count, sec }]. The seconds were stored on each penalty when it was given.
+export const penTypes = (v) => {
+  const m = new Map();
+  for (const p of v.pens || []) { const k = p.type_name || p.reason || 'Penalty'; const o = m.get(k) || { name: k, count: 0, sec: 0 }; o.count++; o.sec += Number(p.seconds); m.set(k, o); }
+  return [...m.values()];
+};
+export const penTypesText = (v) => penTypes(v).map((t) => `${t.name} x${t.count} (+${t.sec}s)`).join('; ');
 export const penCell = (v) => (v.penaltyCount ? `${v.penaltyCount} (+${v.penaltySec}s)` : '');
 export const PENALTY_SEC = 10; // every penalty is 10 seconds (Goutam, 12 Dec)
 // Two lanes, each with its own stations and its own 1 km runs: lane A = A1-A4 + AR1-AR4,

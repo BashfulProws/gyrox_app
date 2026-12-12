@@ -38,7 +38,7 @@ async function boot() {
   if (!data?.post) return waiting();
   post = data.post;
   await syncClock();
-  store = createStore({ onChange: render, withProfiles: false, extra: ['station_presence'] });
+  store = createStore({ onChange: render, withProfiles: false, extra: ['station_presence', 'penalty_types'] });
   await store.loadAll().catch((e) => toast(errMsg(e), true));
   render();
   setInterval(tick, 100);
@@ -110,7 +110,10 @@ function render() {
   const extra = here.slice(1); // more than one team on a run at once: each keeps its own timer
 
   // Penalties are only counted here (no time is added on this phone); the 10 s each are added at the finish.
-  const pens = main?.current ? [...store.penalties.values()].filter((x) => x.segment_id === main.current.id && !x.deleted_at).length : 0;
+  const myPens = main?.current ? [...store.penalties.values()].filter((x) => x.segment_id === main.current.id && !x.deleted_at) : [];
+  const pens = myPens.length;
+  const byType = new Map(); for (const x of myPens) byType.set(x.type_name || x.reason, (byType.get(x.type_name || x.reason) || 0) + 1);
+  const penList = byType.size > 1 ? [...byType].map(([k, n]) => `${k} ${n}`).join(' · ') : '';
   let line = 'Waiting for the next team';
   if (main) line = main.openPause ? `${main.team.name} · paused by the admin` : main.team.name;
   else if (next) line = `Next: ${next.team.name}${next.openPause ? ' (paused by the admin)' : ''}`;
@@ -125,7 +128,7 @@ function render() {
       ${busy && next && !main ? `<p class="mono amber v1-note">${esc(post)} is busy with ${esc(busy)}.</p>` : ''}
       ${last ? `<p class="mono muted v1-note">Last: ${esc(last.name)} ${fmt(last.ms)}</p>` : ''}
       <div class="v1-pen">
-        <div class="v1-pc"><span class="v1-pl">Penalty</span><b class="v1-pn">${pens ? pens : '–'}</b></div>
+        <div class="v1-pc"><span class="v1-pl">Penalty</span><b class="v1-pn">${pens ? pens : '–'}</b>${penList ? `<span class="v1-pt">${esc(penList)}</span>` : ''}</div>
         <button class="v1-pbtn" id="pen" ${main && !main.openPause ? '' : 'disabled'}>Add penalty</button>
         <button class="ghost v1-pundo" id="penundo" ${main && pens ? '' : 'disabled'}>Undo</button>
       </div>
@@ -136,7 +139,7 @@ function render() {
     </div>`;
   $('#start').addEventListener('click', () => next && act('start', next));
   $('#stop').addEventListener('click', () => main && act('stop', main));
-  $('#pen').addEventListener('click', () => main && penalty('penalty_tap', main));
+  $('#pen').addEventListener('click', () => main && pickPenalty(main));
   $('#penundo').addEventListener('click', () => main && penalty('penalty_undo', main));
   $$('[data-stop]', app).forEach((b) => b.addEventListener('click', () => act('stop', views.find((v) => v.team.code === b.dataset.stop))));
   tick();
@@ -153,11 +156,28 @@ function tick() {
   });
 }
 
-async function penalty(fn, v) {
+const activeTypes = () => [...(store.penalty_types?.values() || [])].filter((t) => t.active).sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name));
+// One active type: tap records it straight away. Several: a thumb-sized list to pick from.
+function pickPenalty(v) {
+  const types = activeTypes();
+  if (!types.length) { toast('No penalty types yet. Ask the admin.', true); return; }
+  if (types.length === 1) { penalty('penalty_tap', v, types[0].id); return; }
+  const el = document.createElement('div');
+  el.className = 'v1-pick';
+  el.innerHTML = `<div class="v1-pick-box"><b>Which penalty?</b>${types.map((t) => `<button data-type="${t.id}">${esc(t.name)}</button>`).join('')}<button class="ghost" data-x>Cancel</button></div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (e.target === el || b?.dataset.x !== undefined) { el.remove(); return; }
+    if (b?.dataset.type) { el.remove(); penalty('penalty_tap', v, b.dataset.type); }
+  });
+}
+
+async function penalty(fn, v, typeId) {
   if (!v || working.has('pen' + v.team.id)) return;
   working.add('pen' + v.team.id);
   try {
-    const { data, error } = await sb.rpc(fn, { p_code: v.team.code, p_post: post });
+    const { data, error } = await sb.rpc(fn, { p_code: v.team.code, p_post: post, ...(typeId ? { p_type: typeId } : {}) });
     if (error) { toast(errMsg(error), true); checkSession(); return; }
     toast(fn === 'penalty_tap' ? `Penalty ${data} for ${v.team.name}` : `Penalty undone (${data} left)`);
     await store.loadAll().catch(() => {});

@@ -407,3 +407,10 @@ body.calm .v1-code { font-stretch: 100%; }
 .v1-pbtn { min-height: 56px; padding: 8px 18px; font-size: 18px; background: #3a2a05; border-color: var(--amber); color: var(--amber); }
 .v1-pundo { min-height: 56px; padding: 8px 14px; font-size: 16px; }
 .v1-pbtn:disabled, .v1-pundo:disabled { opacity: .3; }
+
+/* Volunteer penalty picker (only shown when there is more than one active type). */
+.v1-pt { color: var(--muted); font-size: 13px; margin-left: 6px; }
+.v1-pick { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.7); display: flex; align-items: flex-end; justify-content: center; }
+.v1-pick-box { width: 100%; max-width: 640px; background: var(--panel); border-radius: 16px 16px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; max-height: 80vh; overflow-y: auto; }
+.v1-pick-box > b { font-size: 20px; }
+.v1-pick-box button { min-height: 60px; font-size: 20px; }
