@@ -137,8 +137,8 @@ function tickTimes() {
   const t = now();
   // Beta: no running clock until admin turns on Live mode (Projector tab).
   const live = !!readBs().live;
-  const ck = live ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'BETA';
-  if ($('#clock').textContent !== ck) $('#clock').textContent = ck;
+  const ck = live ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'BETA · TEST';
+  if ($('#clock').textContent !== ck) { $('#clock').textContent = ck; $('#clock').classList.toggle('beta', !live); }
   const lt = live ? 'Live' : 'GYROX 26';
   if ($('#btlive').textContent !== lt) $('#btlive').textContent = lt;
   $$('[data-tid]').forEach((el) => {
