@@ -12,6 +12,7 @@
 import { sb, now, fmtClock, $, $$, esc, toast, errMsg, beep, simOn, SEQS } from './core.js';
 import { cfgOf, deskState, hhmm, todayDay, calibrate } from './sched.js';
 import { allPlans, onDuty, staleDuty, closedPosts } from './alloc.js';
+import { approveRound, nextDue, openMoves, lastRound, proposal, rotOn } from './rotation.js';
 
 const MIN = 60000;
 export const TIERS = { critical: 'Critical', high: 'High', normal: 'Normal', info: 'Info' };
@@ -77,6 +78,7 @@ function actions(e) {
   const b = [];
   if (e.kind === 'lane_req' && e.data?.team_id) b.push(`<button class="sm primary" data-ev-lane="${e.id}">Approve lane ${esc(e.data.to_lane)}</button>`, `<button class="sm ghost" data-ev-ack="${e.id}" data-res="declined">Decline</button>`);
   if ((e.kind === 'late' || e.kind === 'replan') && e.team_id) b.push(`<button class="sm" data-ev-back="${e.id}">Move to end of day</button>`, `<button class="sm ghost" data-ev-noshow="${e.id}">No-show</button>`, `<button class="sm ghost" data-ev-ack="${e.id}" data-res="keep waiting">Keep waiting</button>`);
+  if (e.kind === 'rotation_due') b.push('<button class="sm primary" data-ev-rot="1">Approve rotation</button>');
   if (e.kind === 'issue' && e.post && /^[AB]\d$/.test(e.post)) b.push(`<button class="sm danger" data-ev-close="${e.id}">Close ${esc(e.post)}</button>`);
   if (e.team_id) b.push(`<button class="sm ghost" data-ev-team="${e.team_id}">Team…</button>`);
   if (!b.some((x) => x.includes('data-ev-ack'))) b.push(`<button class="sm ghost" data-ev-ack="${e.id}">${e.tier === 'critical' ? 'Acknowledge' : 'Dismiss'}</button>`);
@@ -120,6 +122,7 @@ function bindActions(el) {
   const ev = (id) => store.events.get(id);
   $$('[data-ev-ack]', el).forEach((b) => b.addEventListener('click', () => ack(b.dataset.evAck, b.dataset.res || null)));
   $$('[data-ev-team]', el).forEach((b) => b.addEventListener('click', () => ctx.openTeam(b.dataset.evTeam)));
+  $$('[data-ev-rot]', el).forEach((b) => b.addEventListener('click', () => approveRound(store, ctx.me)));
   $$('[data-ev-lane]', el).forEach((b) => b.addEventListener('click', async () => {
     const e = ev(b.dataset.evLane);
     const tm = store.teams.get(e.data.team_id);
@@ -274,7 +277,17 @@ async function monitor() {
     }
   }
 
-  // 4. Volunteers whose phone stopped reporting (screen off or no signal).
+  // 4. Rotation due (admin approves the round in one tap).
+  const due = nextDue(store);
+  if (rotOn(store) && due && t >= due && !openMoves(store).length) {
+    const pairs = proposal(store, t);
+    if (pairs.length) {
+      await emit({ tier: 'high', kind: 'rotation_due', ref: `rotdue:${lastRound(store) + 1}`, title: `Volunteer rotation due (round ${lastRound(store) + 1})`,
+        body: pairs.map((p) => `${p.run.name} ${p.run.post} ⇄ ${p.station.name} ${p.station.post}`).join(' · ') });
+    }
+  }
+
+  // 5. Volunteers whose phone stopped reporting (screen off or no signal).
   for (const p of Object.keys(plans)) {
     for (const r of staleDuty(store, p, t)) {
       await emit({ tier: 'high', kind: 'vol_stale', post: p, ref: `stale:${r.id}:${Math.floor(ts(r.last_seen) / MIN)}`,

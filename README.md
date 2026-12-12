@@ -51,3 +51,7 @@ Admin → Control centre → *Turn simulation on*. Uses the real teams; the chos
 ## Schedule import
 
 Admin → Teams → *Import the schedule*: paste `team name, day, report time[, slot]` per line. Teams are matched by name.
+
+## Volunteer rotation
+
+Control centre → *Volunteer rotation*. Every round (default 75 min, change it there) each run volunteer (R1–R4) swaps with the station volunteer who has run least so far. The admin gets a High alert when a round is due and approves it in one tap. Each volunteer's phone then shows *Your new posting: …*; the *Move now* button unlocks only when their post has no team on it and none on the way, so a rotation never interrupts a team. Moving signs them out of the old post and into the new one. Database add-on: `supabase/rotation.sql` (safe to re-run).

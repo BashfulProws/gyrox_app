@@ -30,7 +30,7 @@ async function boot() {
     return;
   }
   await syncClock();
-  store = createStore({ onChange: () => render(), extra: [...extraTables, 'events', 'station_presence'] });
+  store = createStore({ onChange: () => render(), extra: [...extraTables, 'events', 'station_presence', 'rotations'] });
   startLoop({ store, me, render, openTeam });
   startNotify({ store, me, render, openTeam });
   await store.loadAll().catch((e) => toast(errMsg(e), true));
