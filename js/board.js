@@ -29,7 +29,7 @@ async function boot() {
     </header>
     <section class="b-main">
       <div class="b-col"><h2><span id="lbtitle"></span><span id="lbcount"></span></h2><div class="b-list" id="lb"></div></div>
-      <div class="b-col"><div id="vid"></div><h2><span>On course · live</span><span id="occount"></span></h2><div class="b-list" id="oc"></div></div>
+      <div class="b-col"><div id="vid"></div><div class="b-side" id="side"></div></div>
     </section>
     <footer class="b-foot"><div class="b-ticker" id="foot"></div></footer>
   </div><div class="b-bg" aria-hidden="true"></div><div id="celeb"></div>
@@ -47,6 +47,7 @@ async function boot() {
   }
   draw();
   setInterval(tickTimes, 100);
+  setInterval(() => { pageIdx++; draw(); }, 12000);   // long lists page through
 }
 
 function publicStore() {
@@ -74,43 +75,70 @@ function strip(v) {
   }).join('')}</div>`;
 }
 
+let pageIdx = 0;
+const where = (v) => (v.openPause ? '<span class="amber">Paused</span>' : v.current ? `${esc(SEQS[v.current.seq - 1].name)} · ${v.current.post}` : `Heading to ${segLabel(v.nextSeq)}`);
+
 function draw() {
   if (!store) return;
-  const { finished, onCourse } = rankViews(store.views());
-  $('#lbtitle').textContent = 'Standings · all teams';
-  $('#lbcount').textContent = `${finished.length} finished`;
-  $('#occount').textContent = `${onCourse.length} racing`;
+  const { finished, onCourse, dq, waiting } = rankViews(store.views());
   const small = matchMedia('(max-width: 820px), (orientation: portrait)').matches;
   detectFinishes(finished);
+  $('#lbtitle').textContent = 'Leaderboard';
+  $('#lbcount').textContent = `${finished.length} finished · ${onCourse.length} racing`;
+  // One list: ranked finishers first, then the teams still racing with a live clock.
+  const items = [
+    ...finished.map((v, i) => ({ kind: 'fin', v, rank: i + 1 })),
+    ...onCourse.map((v) => ({ kind: 'race', v })),
+  ];
+  const slots = small ? 1000 : Math.max(6, Math.floor(innerHeight * 0.72 / (innerHeight * 0.088)));
+  let shown = items; let pageNote = '';
+  if (items.length > slots) {
+    const pin = items.slice(0, 3);                 // the podium stays on screen
+    const rest = items.slice(3); const per = slots - 3;
+    const pages = Math.ceil(rest.length / per);
+    const pg = pageIdx % pages;
+    shown = [...pin, ...rest.slice(pg * per, pg * per + per)];
+    pageNote = `<div class="lb-page">Page ${pg + 1} of ${pages} · ${items.length} teams</div>`;
+  }
   const before = new Map($$('#lb [data-row]').map((el) => [el.dataset.row, el.getBoundingClientRect().top]));
-  const maxRows = small ? 100 : Math.max(5, Math.floor((window.innerHeight * 0.68) / (window.innerHeight * 0.085)));
-  $('#lb').innerHTML = finished.slice(0, maxRows).map((v, i) => `
-    <div class="lb-row p${i + 1}" data-row="${v.team.id}">
-      <div class="lb-rank">${String(i + 1).padStart(2, '0')}</div>
-      <div style="min-width:0"><div class="lb-name">${esc(v.team.name)}</div></div>
+  let divided = false;
+  $('#lb').innerHTML = shown.map((it) => {
+    const v = it.v;
+    if (it.kind === 'fin') return `
+    <div class="lb-row p${it.rank}" data-row="${v.team.id}">
+      <div class="lb-rank">${it.rank}</div>
+      <div class="lb-main"><div class="lb-name">${esc(v.team.name)}</div></div>
       <div><div class="lb-time">${fmt(v.totalMs)}</div>${v.penaltySec ? `<div class="lb-pen">incl. +${v.penaltySec}s penalty</div>` : ''}</div>
-    </div>`).join('') || '<div class="b-empty">No finishers yet. First team across the line takes the top spot.</div>';
+    </div>`;
+    const div = !divided && finished.length ? '<div class="lb-div">Still racing</div>' : '';
+    divided = true;
+    return `${div}<div class="lb-row racing" data-row="${v.team.id}">
+      <div class="lb-rank run">${v.current ? v.current.post : '…'}</div>
+      <div class="lb-main"><div class="lb-name">${esc(v.team.name)}</div><div class="lb-where">${where(v)}${v.penaltySec ? ` · <span class="red">+${v.penaltySec}s</span>` : ''}</div>${strip(v)}</div>
+      <div class="lb-time live" data-tid="${v.team.id}"></div>
+    </div>`;
+  }).join('') + pageNote || '<div class="b-empty">No team on course yet. The first team across the line takes the top spot.</div>';
   flip(before);
-  const ocMax = small ? 60 : Math.max(4, Math.floor((window.innerHeight * 0.68) / (window.innerHeight * 0.095)));
-  $('#oc').innerHTML = onCourse.slice(0, ocMax).map((v) => `
-    <div class="oc-row">
-      <div class="oc-top"><div class="oc-name">${esc(v.team.name)}</div>
-        <div class="oc-time" data-tid="${v.team.id}"></div></div>
-      <div class="oc-where">${v.openPause ? '<span class="amber">Paused</span>' : v.current ? `${segLabel(v.current.seq)} · ${esc(SEQS[v.current.seq - 1].name)} · ${v.current.post}` : `Heading to ${segLabel(v.nextSeq)}`}
-        ${v.penaltySec ? ` · <span class="red">+${v.penaltySec}s</span>` : ''}</div>
-      ${strip(v)}
-    </div>`).join('') + (onCourse.length > ocMax ? `<div class="b-empty">+${onCourse.length - ocMax} more on course</div>` : '')
-    || '<div class="b-empty">No team on course right now.</div>';
+  // Highlights next to the video
+  const leader0 = finished[0]; const second = finished[1];
+  const lastFin = [...finished].sort((a, b) => b.finish - a.finish)[0];
+  $('#side').innerHTML = `
+    <div class="sd-card lead"><div class="sd-k">Leader</div>
+      ${leader0 ? `<div class="sd-v">${esc(leader0.team.name)}</div><div class="sd-t">${fmt(leader0.totalMs)}${second ? `<span class="sd-gap">+${fmt(second.totalMs - leader0.totalMs, { tenths: false })} ahead</span>` : ''}</div>` : '<div class="sd-v dim">Waiting for the first finisher</div>'}</div>
+    <div class="sd-row">
+      <div class="sd-card"><div class="sd-k">Just finished</div>${lastFin ? `<div class="sd-v sm">${esc(lastFin.team.name)}</div><div class="sd-t sm">${fmt(lastFin.totalMs)}</div>` : '<div class="sd-v sm dim">-</div>'}</div>
+      <div class="sd-card"><div class="sd-k">Teams</div><div class="sd-n"><b>${finished.length}</b> finished<br><b class="lime">${onCourse.length}</b> racing<br><b>${waiting.length}</b> to start${dq.length ? `<br><b class="red">${dq.length}</b> out` : ''}</div></div>
+    </div>`;
   const leader = finished[0];
   const latest = [...finished].sort((a, b) => b.finish - a.finish).slice(0, 3);
-  const items = [
+  const tkItems = [
     `<span class="big">${leader ? `Leader · ${esc(leader.team.name)} · ${fmt(leader.totalMs)}` : 'Run to the finish'}</span>`,
     ...latest.map((v) => `<span>Just finished · ${esc(v.team.name)} · ${fmt(v.totalMs)}</span>`),
     `<span>${onCourse.length} on course</span>`,
     '<span>Burpee Broad Jumps ▸ 1 km ▸ Weighted Lunges ▸ 1 km ▸ Farmer\'s Carry ▸ 1 km ▸ Spider-Man Crawl ▸ 1 km ▸ Clock stops</span>',
     '<span>14–15 Dec 2026 · MPH · GIM</span>',
   ].join('<span class="dot">◆</span>');
-  const html = `<div class="b-tk">${items}<span class="dot">◆</span></div><div class="b-tk" aria-hidden="true">${items}<span class="dot">◆</span></div>`;
+  const html = `<div class="b-tk">${tkItems}<span class="dot">◆</span></div><div class="b-tk" aria-hidden="true">${tkItems}<span class="dot">◆</span></div>`;
   const foot = $('#foot');
   if (foot.dataset.sig !== html) { foot.innerHTML = html; foot.dataset.sig = html; }
   tickTimes();

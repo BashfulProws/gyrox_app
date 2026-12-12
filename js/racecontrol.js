@@ -229,11 +229,11 @@ export function renderRace(pane, c, mode = 'live') {
     </div></div>`;
 
   const outboxHtml = `
-    <div class="panel" style="border-top-color:${due.length ? 'var(--amber)' : 'var(--line)'}">
-      <div class="row between"><h3 class="display">WhatsApp messages ${due.length ? `<span class="chip amber pulse">${due.length} to approve</span>` : ''}</h3>
+    <div class="panel lv-msg" style="border-top-color:${due.length ? 'var(--amber)' : 'var(--line)'}">
+      <div class="row between"><h3 class="display">WhatsApp ${due.length ? `<span class="chip amber pulse">${due.length} to approve</span>` : '<span class="faint" style="font-size:14px;font-weight:400">nothing waiting</span>'}</h3>
         <div class="row"><span class="chip ${senderOk ? 'lime' : 'red'}" title="The sender script on the admin PC">${senderOk ? `Sender on · ${esc(sender.sender_mode || '')}` : 'Sender off'}</span>
         ${soundOn ? '<span class="chip lime">Alerts on</span>' : '<button class="sm primary" id="alerts">Turn on sound + pop-ups</button>'}</div></div>
-      ${due.map((m) => msgCard(m, true)).join('') || '<div class="muted mono" style="font-size:13px;margin-top:6px">Nothing waiting. Messages appear here when they are due, with a beep.</div>'}
+      ${due.map((m) => msgCard(m, true)).join('') || ''}
       ${stuck.length ? `<div class="label red" style="margin-top:10px">Approved but not sent after 1 min. Is the sender running? Send by hand:</div>${stuck.map((m) => msgCard(m, false)).join('')}` : ''}
       ${failed.map((m) => msgCard(m, false)).join('')}
       <details style="margin-top:10px"><summary class="label" style="cursor:pointer">Write a message · ${upcoming.length} scheduled · recent</summary>

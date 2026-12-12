@@ -24,6 +24,7 @@ let openTeamId = null;
 let auditFilter = '';
 
 async function boot() {
+  document.body.classList.add('admin');
   if (!configured) { app.innerHTML = notConfiguredHtml(); return; }
   me = await getProfile();
   if (!me) { bar.innerHTML = brandBar(); app.classList.add('narrow'); loginForm(app, boot, { title: 'Admin sign in' }); return; }
@@ -375,21 +376,20 @@ function refreshTeamModal(force = false) {
 // ---------------------------------------------------------------------------
 function renderResults(pane) {
   const { finished, onCourse, dq } = rankViews(store.views());
+  const row = (v, rank) => `<tr class="click" data-team="${v.team.id}">
+    <td class="rk ${rank && rank <= 3 ? 'top' : ''}">${rank || ''}</td><td class="tn">${esc(v.team.name)}</td>
+    <td>${rank ? '<span class="chip cyan">Finished</span>' : v.dq ? '<span class="chip red">Out</span>' : `${statusText(v)} <span class="muted mono" style="font-size:12px">${v.current ? SEQS[v.current.seq - 1].name : ''}</span>`}</td>
+    <td class="num" data-tid="${v.team.id}" data-k="parent"></td><td class="num red">${v.penaltySec ? '+' + v.penaltySec + 's' : ''}</td>
+    <td class="num ${rank ? 'lime' : ''}">${rank ? `<b>${fmt(v.totalMs)}</b>` : `<span data-tid="${v.team.id}" data-k="total"></span>`}</td></tr>`;
   pane.innerHTML = `
     <div class="row between" style="margin-bottom:14px">
-      <h3 class="display">One leaderboard · all teams, both days</h3>
+      <div><h3 class="display">Leaderboard</h3><div class="muted" style="font-size:13px;margin-top:2px">All teams, both days. ${finished.length} finished · ${onCourse.length} racing${dq.length ? ` · ${dq.length} out` : ''}</div></div>
       <div class="row"><a class="btn sm primary" href="board.html" target="_blank">Open on projector ↗</a><button class="sm" id="csv2">Export CSV</button></div>
     </div>
-    <div class="panel plain scroll-x"><table>
-      <thead><tr><th>#</th><th>Team</th>${SEQS.map((s) => `<th class="num">${s.short}</th>`).join('')}<th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th></tr></thead>
-      <tbody>${finished.map((v, i) => `<tr class="click" data-team="${v.team.id}"><td class="display lime">${i + 1}</td><td>${teamTag(v)}</td>
-        ${SEQS.map((s) => `<td class="num">${v.segTimes[s.seq] ? fmt(v.segTimes[s.seq].ms, { tenths: false }) : ''}</td>`).join('')}
-        <td class="num">${fmt(v.parentMs)}</td><td class="num red">${v.penaltySec ? '+' + v.penaltySec : ''}</td><td class="num lime"><b>${fmt(v.totalMs)}</b></td></tr>`).join('') || '<tr><td colspan="13" class="empty">No finishers yet.</td></tr>'}</tbody>
-    </table></div>
-    <div class="panel plain"><h3 class="display">On course · ${onCourse.length}</h3>
-      ${onCourse.map((v) => `<div class="row between mono" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${teamTag(v)} ${statusText(v)}</span><span class="lime" data-tid="${v.team.id}" data-k="parent"></span></div>`).join('') || '<div class="empty">Nobody on course.</div>'}
-    </div>
-    ${dq.length ? `<div class="panel plain"><h3 class="display red">Disqualified</h3>${dq.map((v) => `<div class="mono" style="padding:4px 0">${teamTag(v)} <span class="muted">${esc(v.team.dq_reason || '')}</span></div>`).join('')}</div>` : ''}`;
+    <div class="panel plain scroll-x"><table class="lbt">
+      <thead><tr><th>#</th><th>Team</th><th>Status</th><th class="num">Race time</th><th class="num">Penalty</th><th class="num">Total</th></tr></thead>
+      <tbody>${[...finished.map((v, i) => row(v, i + 1)), ...onCourse.map((v) => row(v, 0)), ...dq.map((v) => row(v, 0))].join('') || '<tr><td colspan="6" class="empty">No team has started yet.</td></tr>'}</tbody>
+    </table></div>`;
   $$('[data-team]', pane).forEach((r) => r.addEventListener('click', () => openTeam(r.dataset.team)));
   $('#csv2').addEventListener('click', () => exportCsv([...finished, ...onCourse, ...dq]));
   pane.insertAdjacentHTML('beforeend', '<div id="timings" style="margin-top:14px"></div>');
@@ -487,7 +487,7 @@ function renderStaff(pane) {
       <p class="mono muted" style="font-size:12px;margin:6px 0 0">Volunteers sign in on their phones. Pick a station for each one; it appears on their phone within a few seconds. Sign out ends their login on every device and keeps the station allotted until you clear it.</p>
       <table style="margin-top:8px"><thead><tr><th>Username</th><th>Logged in</th><th>Station</th><th></th></tr></thead><tbody>
       ${rows.map((p) => { const d = duty(p.id); const quiet = d && t - new Date(d.last_seen).getTime() > 2 * 60000; return `<tr data-user="${p.id}">
-        <td class="mono">${esc(p.username)}${p.full_name ? ` <span class="muted">· ${esc(p.full_name)}</span>` : ''}</td>
+        <td class="mono">${esc(p.username)}</td>
         <td>${d ? `<span class="chip lime">Logged in</span> <span class="mono muted" style="font-size:11px">since ${fmtClock(d.signed_in_at)}${quiet ? ' · <span class="amber">no signal</span>' : ''}</span>` : '<span class="chip">Not logged in</span>'}</td>
         <td><select data-station style="min-width:230px;${d && !p.station ? 'border-color:var(--amber)' : ''}"><option value="">— no station —</option>
           ${group('Lane A stations', ['A1', 'A2', 'A3', 'A4'], p)}${group('Lane A 1 km runs', ['AR1', 'AR2', 'AR3', 'AR4'], p)}
