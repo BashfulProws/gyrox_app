@@ -118,11 +118,12 @@ async function tick() {
     cfg = rows?.[0]?.cfg || cfg;
     lastBeat = Date.now();
   }
-  const [m] = await api('GET', 'outbox?status=eq.approved&order=approved_at.asc&limit=1');
+  const [m] = await api('GET', 'outbox?status=eq.approved&simulation=not.is.true&order=approved_at.asc&limit=1');
   if (!m) return;
   // Claim it so two senders never send the same message.
   const claimed = await api('PATCH', `outbox?id=eq.${m.id}&status=eq.approved`, { status: 'sending' }, 'return=representation');
   if (!claimed?.length) return;
+  if (m.simulation || cfg?.sandbox) { log('Blocked (simulation):', m.body.split('\n')[0]); return api('PATCH', `outbox?id=eq.${m.id}`, { status: 'skipped', error: 'Simulation: not sent' }); }
   const mark = (patch) => api('PATCH', `outbox?id=eq.${m.id}`, patch);
   if (Date.now() - new Date(m.approved_at).getTime() > MAX_AGE_MIN * 60000) {
     log('Not sent (approved too long ago):', m.body.split('\n')[0]);

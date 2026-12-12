@@ -1,16 +1,12 @@
 import {
   sb, configured, createStore, syncClock, getProfile, notConfiguredHtml, now, rankViews, computeTeam, setOffsetFromServer,
-  SEQS, CATS, fmt, segLabel, $, $$, esc,
+  SEQS, fmt, segLabel, $, $$, esc,
 } from './core.js';
 
 const app = $('#app');
 const params = new URLSearchParams(location.search);
-let cat = params.get('cat') || 'all';
-let day = params.get('day') || 'all';
-let rotate = params.get('rotate') === '1';
 let store = null;
 let isPublic = false;
-const CYCLE = ['all', 'men', 'women', 'mixed'];
 const LOOP_SRC = 'media/gyrox-loop.mp4'; // GYROX loop made with Remotion (video-src/)
 let seenFinish = null;   // team ids already finished when the page loaded (no celebration for those)
 let lastLeader = null;
@@ -29,7 +25,6 @@ async function boot() {
       <div><div class="label lime" style="font-size:.85vw;white-space:nowrap">GIM's own fitness race · The Health Club</div><div class="b-logo">GYRO<b>X</b></div></div>
       <div class="b-title"><span id="btlive">Live</span><br><span class="lime">Leaderboard</span></div>
       <span class="spacer"></span>
-      <div class="b-filters" id="filters"></div>
       <div class="b-clock" id="clock"></div>
     </header>
     <section class="b-main">
@@ -38,7 +33,7 @@ async function boot() {
     </section>
     <footer class="b-foot"><div class="b-ticker" id="foot"></div></footer>
   </div><div class="b-bg" aria-hidden="true"></div><div id="celeb"></div>
-  <div class="b-help">${isPublic ? 'Live · updates every few seconds' : '1–4 category · D day · R rotate · F full screen · video and music: admin → Projector'}</div>`;
+  <div class="b-help">${isPublic ? 'Live · updates every few seconds' : 'F full screen · video and music: admin → Projector'}</div>`;
   initMedia();
   if (isPublic) {
     store = publicStore();
@@ -52,7 +47,6 @@ async function boot() {
   }
   draw();
   setInterval(tickTimes, 100);
-  setInterval(() => { if (rotate) { cat = CYCLE[(CYCLE.indexOf(cat) + 1) % CYCLE.length]; draw(); } }, 15000);
 }
 
 function publicStore() {
@@ -73,14 +67,6 @@ function publicStore() {
   return st;
 }
 
-function filters() {
-  $('#filters').innerHTML = `
-    <div class="seg-ctl">${CYCLE.map((k) => `<button data-c="${k}" class="${cat === k ? 'active' : ''}">${k === 'all' ? 'All' : CATS[k]}</button>`).join('')}</div>
-    <div class="seg-ctl">${[['all', 'Both days'], ['1', 'Day 1'], ['2', 'Day 2']].map(([k, l]) => `<button data-d="${k}" class="${day === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
-  $$('[data-c]').forEach((b) => b.addEventListener('click', () => { cat = b.dataset.c; draw(); }));
-  $$('[data-d]').forEach((b) => b.addEventListener('click', () => { day = b.dataset.d; draw(); }));
-}
-
 function strip(v) {
   return `<div class="strip">${SEQS.map((s) => {
     const seg = v.segs.find((x) => x.seq === s.seq);
@@ -90,9 +76,8 @@ function strip(v) {
 
 function draw() {
   if (!store) return;
-  filters();
-  const { finished, onCourse } = rankViews(store.views(), { cat, day });
-  $('#lbtitle').textContent = `Standings · ${cat === 'all' ? 'All categories' : CATS[cat]} · ${day === 'all' ? 'Both days' : 'Day ' + day}`;
+  const { finished, onCourse } = rankViews(store.views());
+  $('#lbtitle').textContent = 'Standings · all teams';
   $('#lbcount').textContent = `${finished.length} finished`;
   $('#occount').textContent = `${onCourse.length} racing`;
   const small = matchMedia('(max-width: 820px), (orientation: portrait)').matches;
@@ -102,15 +87,14 @@ function draw() {
   $('#lb').innerHTML = finished.slice(0, maxRows).map((v, i) => `
     <div class="lb-row p${i + 1}" data-row="${v.team.id}">
       <div class="lb-rank">${String(i + 1).padStart(2, '0')}</div>
-      <div style="min-width:0"><div class="lb-name">${esc(v.team.name)}</div>
-        <div class="lb-meta"><span class="tag">${CATS[v.team.category]}</span><span class="tag d">Day ${v.team.day ?? "?"}</span></div></div>
+      <div style="min-width:0"><div class="lb-name">${esc(v.team.name)}</div></div>
       <div><div class="lb-time">${fmt(v.totalMs)}</div>${v.penaltySec ? `<div class="lb-pen">incl. +${v.penaltySec}s penalty</div>` : ''}</div>
     </div>`).join('') || '<div class="b-empty">No finishers yet. First team across the line takes the top spot.</div>';
   flip(before);
   const ocMax = small ? 60 : Math.max(4, Math.floor((window.innerHeight * 0.68) / (window.innerHeight * 0.095)));
   $('#oc').innerHTML = onCourse.slice(0, ocMax).map((v) => `
     <div class="oc-row">
-      <div class="oc-top"><div class="oc-name">${esc(v.team.name)} <span class="tag">${CATS[v.team.category]}</span><span class="tag d">D${v.team.day ?? "?"}</span></div>
+      <div class="oc-top"><div class="oc-name">${esc(v.team.name)}</div>
         <div class="oc-time" data-tid="${v.team.id}"></div></div>
       <div class="oc-where">${v.openPause ? '<span class="amber">Paused</span>' : v.current ? `${segLabel(v.current.seq)} · ${esc(SEQS[v.current.seq - 1].name)} · ${v.current.post}` : `Heading to ${segLabel(v.nextSeq)}`}
         ${v.penaltySec ? ` · <span class="red">+${v.penaltySec}s</span>` : ''}</div>
@@ -339,10 +323,7 @@ function reportNow() {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.key >= '1' && e.key <= '4') { cat = CYCLE[+e.key - 1]; draw(); }
-  else if (e.key.toLowerCase() === 'd') { day = day === 'all' ? '1' : day === '1' ? '2' : 'all'; draw(); }
-  else if (e.key.toLowerCase() === 'r') { rotate = !rotate; }
-  else if (e.key.toLowerCase() === 'f') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+  if (e.key.toLowerCase() === 'f') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
 });
 window.addEventListener('resize', () => draw());
 boot();

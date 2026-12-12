@@ -20,7 +20,18 @@ export const DEFAULT_CFG = {
   pair_every_min: 16, warmup_min: 15, call_before_min: 45, late_after_min: 5, min_gap_sec: 90,
   walkup_sec: 120, z: 1.645, auto_release: true, auto_msgs: true, msg_release: false, group_name: 'Gyrox 2026',
 };
-export const cfgOf = (store) => ({ ...DEFAULT_CFG, ...(store.event_config?.get(1)?.cfg || {}) });
+export function cfgOf(store) {
+  const cfg = { ...DEFAULT_CFG, ...(store.event_config?.get(1)?.cfg || {}) };
+  // Simulation: the chosen day runs TODAY (sim_date) from sim_start, so the real 47 teams
+  // can be practised on any date. Nothing about the real dates is changed.
+  if (cfg.sandbox && cfg.sim_day && cfg.sim_date) {
+    cfg.real_day_dates = cfg.day_dates;
+    cfg.day_dates = { ...cfg.day_dates, [cfg.sim_day]: cfg.sim_date };
+    for (const k of Object.keys(cfg.day_dates)) if (k !== String(cfg.sim_day) && cfg.day_dates[k] === cfg.sim_date) cfg.day_dates[k] = null;
+    if (cfg.sim_start) cfg.start_time = cfg.sim_start;
+  }
+  return cfg;
+}
 
 // Segment times learned from today's finished segments (blended with the estimates).
 export function calibrate(views) {
