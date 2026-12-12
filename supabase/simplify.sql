@@ -206,6 +206,7 @@ declare
   want int := public.seq_for_post(upper(trim(p_post)));
   lane text;
   busy text;
+  want_run text;
   s public.segments;
 begin
   perform public.require_staff();
@@ -230,9 +231,9 @@ begin
   end if;
   if nxt % 2 = 0 then
     -- 1 km run: lane A teams run R1-R4, lane B teams run BR1-BR4. Many teams can be on one run.
-    if pst <> case when lane = 'B' then 'BR' else 'R' end || (nxt/2) then
-      raise exception 'Team % races in lane %. Its run is %, not %.', t.code, coalesce(lane, 'A'),
-        case when lane = 'B' then 'BR' else 'R' end || (nxt/2), pst;
+    want_run := case when lane = 'B' then 'BR' else 'R' end || (nxt/2);
+    if pst <> want_run then
+      raise exception 'Team % races in lane %. Its run is %, not %.', t.code, coalesce(lane, 'A'), want_run, pst;
     end if;
   else
     if lane is not null and left(pst, 1) <> lane then
