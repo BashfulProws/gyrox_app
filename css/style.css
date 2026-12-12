@@ -380,3 +380,21 @@ body.admin .lv-msg .display { font-size: 16px; }
 .lbt .rk.top { color: var(--lime); }
 .lbt .tn { font-weight: 650; font-size: 15px; }
 .lbt td.num { font-size: 15px; }
+
+/* ---- One type scheme across pages (12 Dec): the calm admin look, applied to the desk,
+   volunteer and team pages with body.calm. Layouts are unchanged. ---- */
+body.calm button, body.calm .btn { text-transform: none; letter-spacing: 0; font-stretch: 100%; font-weight: 650; font-size: 15px; border-radius: 8px; }
+body.calm button.sm, body.calm .btn.sm { font-size: 13px; }
+body.calm .chip { text-transform: none; letter-spacing: 0; font-size: 12px; border-radius: 999px; padding: 3px 10px; font-weight: 600; }
+body.calm .topbar .chip { font-size: 13px; }
+body.calm .label, body.calm .pill, body.calm .tier { text-transform: none; letter-spacing: 0; font-size: 12px; }
+body.calm .display { text-transform: none; letter-spacing: 0; font-stretch: 100%; font-weight: 750; line-height: 1.15; }
+body.calm h2.display { font-size: 22px; }
+body.calm h3.display { font-size: 18px; }
+body.calm .panel { border-radius: 12px; }
+body.calm th { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; }
+body.calm table { font-size: 14px; }
+body.calm input, body.calm select, body.calm textarea { border-radius: 8px; }
+body.calm .v-alert .big { text-transform: none; font-weight: 750; }
+body.calm .v1-btns button { font-size: 32px; font-weight: 750; border-radius: 14px; padding: 12px; }
+body.calm .v1-code { font-stretch: 100%; }
