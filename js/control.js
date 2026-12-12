@@ -81,7 +81,8 @@ export function renderControl(pane, c, section = 'top') {
   };
   const openDuty = new Set([...(store.station_presence?.values() || [])].filter((r) => !r.signed_out_at).map((r) => r.user_id));
   const onN = openDuty.size;
-  const uncovered = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'R1', 'R2', 'R3', 'R4', 'BR1', 'BR2', 'BR3', 'BR4'].filter((p) => !closed.has(p) && !onDuty(store, p, t).length);
+  const atStn = [...(store.station_presence?.values() || [])].filter((r) => !r.signed_out_at && r.post).length;
+  const uncovered = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'AR1', 'AR2', 'AR3', 'AR4', 'BR1', 'BR2', 'BR3', 'BR4'].filter((p) => !closed.has(p) && !onDuty(store, p, t).length);
   const stat = (n, l, col = '') => `<div class="cc-stat"><b class="${col}">${n}</b><span>${l}</span></div>`;
 
   const postCard = (p) => {
@@ -121,11 +122,11 @@ export function renderControl(pane, c, section = 'top') {
       <div class="row cc-stats">${stat(cnt.expected, 'Not arrived')}${stat(cnt.late, 'Late', 'red')}${stat(cnt.arrived, 'At the desk', 'amber')}${stat(cnt.racing, 'Racing', 'lime')}${stat(cnt.paused, 'Paused', 'amber')}${stat(cnt.finished, 'Finished', 'cyan')}${stat(cnt.noshow, 'No-show / DQ', 'red')}</div>
       ${dayBarHtml(cfg, t)}
     </div>
-    <div class="mono" style="font-size:13px;margin-bottom:10px">Volunteers: <b class="${onN ? 'lime' : 'red'}">${onN} on duty</b>${uncovered.length ? ` · <span class="amber">${uncovered.length > 5 ? `${uncovered.length} of 16 stations have nobody signed in` : `nobody at ${uncovered.join(', ')}`}</span>` : ' · every station covered'} · <a href="#" data-goto="staff">Volunteers tab</a></div>
+    <div class="mono" style="font-size:13px;margin-bottom:10px">Volunteers: <b class="${onN ? 'lime' : 'red'}">${onN} logged in</b> · ${atStn} at a station${uncovered.length ? ` · <span class="amber">${uncovered.length > 5 ? `${uncovered.length} of 16 stations have nobody signed in` : `nobody at ${uncovered.join(', ')}`}</span>` : ' · every station covered'} · <a href="#" data-goto="staff">Allot stations</a></div>
     ${attention.length ? `<div class="panel plain" style="border-color:var(--amber)"><div class="label amber" style="margin-bottom:6px">Needs attention</div>${attention.join('')}</div>` : ''}`,
     stations: `    <h3 class="display" style="margin:6px 0 8px">Stations · lane A</h3><div class="cc-grid">${['A1', 'A2', 'A3', 'A4'].map(postCard).join('')}</div>
     <h3 class="display" style="margin:14px 0 8px">Stations · lane B</h3><div class="cc-grid">${['B1', 'B2', 'B3', 'B4'].map(postCard).join('')}</div>
-    <h3 class="display" style="margin:14px 0 8px">Runs · lane A (R1-R4)</h3><div class="cc-grid">${['R1', 'R2', 'R3', 'R4'].map(postCard).join('')}</div>
+    <h3 class="display" style="margin:14px 0 8px">Runs · lane A (AR1-AR4)</h3><div class="cc-grid">${['AR1', 'AR2', 'AR3', 'AR4'].map(postCard).join('')}</div>
     <h3 class="display" style="margin:14px 0 8px">Runs · lane B (BR1-BR4)</h3><div class="cc-grid">${['BR1', 'BR2', 'BR3', 'BR4'].map(postCard).join('')}</div>
     <p class="mono muted" style="font-size:11px">Next · arriving = left the previous post, start now. Next · on the way = on the run that leads here. Proposed = predicted from live pace, can change. A team stays in its lane; a lane switch is only by your approval.</p>`,
     timings: `    <div class="panel plain scroll-x"><div class="row between"><h3 class="display">Every team, every station time · ${tv.length}</h3>

@@ -29,21 +29,21 @@ async function boot() {
   if (!me) { bar.innerHTML = brandBar(); loginForm(app, boot); return; }
   watchSession();
   if (!me.active) return blocked('Account inactive', 'Ask the admin to activate your account.');
-  if (me.station === 'DESK') { location.replace('desk.html'); return; }
-  if (!me.station) {
-    if (me.role === 'admin') { location.replace('admin.html'); return; }
-    return blocked('No station yet', `No station is assigned to ${me.username}. Ask the admin.`);
-  }
-  post = me.station;
+  if (me.role === 'admin') { location.replace('admin.html'); return; }
+  // Logged in = on duty. The admin allots the station; until then this is a waiting screen.
   const { data, error } = await sb.rpc('go_on_duty');
   if (error) toast(errMsg(error), true);
   presenceId = data?.id || null;
+  if (data?.post === 'DESK') { location.replace('desk.html'); return; }
+  if (!data?.post) return waiting();
+  post = data.post;
   await syncClock();
   store = createStore({ onChange: render, withProfiles: false, extra: ['station_presence'] });
   await store.loadAll().catch((e) => toast(errMsg(e), true));
   render();
   setInterval(tick, 100);
-  setInterval(heartbeat, 30000);
+  setInterval(dutyTick, 4000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) dutyTick(); });
 }
 
 function blocked(title, text) {
@@ -52,9 +52,26 @@ function blocked(title, text) {
   $('#so').onclick = signOut;
 }
 
-async function heartbeat() {
-  if (!presenceId || document.hidden) return;
-  await sb.from('station_presence').update({ last_seen: new Date(now()).toISOString() }).eq('id', presenceId).is('signed_out_at', null);
+// Waiting screen: signed in, no station yet. Checks every 3 s; the station appears by itself.
+function waiting() {
+  bar.innerHTML = brandBar('<button class="chip" id="so" style="padding:6px 10px">Sign out</button>');
+  app.innerHTML = `<div class="v1-wait"><div class="v1-code">Signed in</div><div class="v1-sub">${esc(me.username)}</div>
+    <p>Wait for the admin to give you a station. This screen changes by itself.</p><div class="v1-dots pulse">●  ●  ●</div></div>`;
+  $('#so').onclick = signOut;
+  const poll = async () => {
+    const { data } = await sb.rpc('go_on_duty');
+    if (data?.post) location.reload();
+  };
+  setInterval(poll, 3000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+}
+
+// Every few seconds: stay on duty, and notice when the admin changes or clears the station.
+async function dutyTick() {
+  if (document.hidden) return;
+  const { data } = await sb.rpc('go_on_duty');
+  if (data && data.post !== post) location.reload();
+  if (data?.id) presenceId = data.id;
 }
 
 const stationName = (p) => { const s = SEQS[seqForPost(p) - 1]; return s.run ? `1 km run ${s.n}, lane ${laneOfPost(p)}` : `${s.name}, lane ${laneOfPost(p)}`; };

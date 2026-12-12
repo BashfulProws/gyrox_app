@@ -62,7 +62,7 @@ After a minute the app is live at `https://<github-user>.github.io/gyrox/`.
 
 ## 7. Running the race
 
-**Posts.** A1–A4 and B1–B4 are the two lanes of stations 1–4. R1–R4 are the four 1 km runs (shared route, no lanes). One phone per post; a phone can track several teams at once.
+**Posts.** A1–A4 and B1–B4 are the two lanes of stations 1–4. AR1–AR4 (lane A) and BR1–BR4 (lane B) are the 1 km runs. One phone per post; a phone can track several teams at once.
 
 **Volunteer flow (each post):**
 1. Team arrives → type its code → **Find** → check the team name → **Start A2**.
@@ -73,7 +73,7 @@ After a minute the app is live at `https://<github-user>.github.io/gyrox/`.
 
 The app refuses mistakes with a clear message: wrong station for that team, lane already busy, team paused, team disqualified.
 
-**Run posts (R1–R4):** the run volunteer starts the run when the runner leaves the MPH and stops it when they return. If the start and finish are watched by different people, both pick the same R post.
+**Run posts (AR1–AR4, BR1–BR4):** the run volunteer starts the run when the runner leaves the MPH and stops it when they return. If the start and finish are watched by different people, both pick the same run post.
 
 **Admin (Queue tab):** shows who is on each lane and run, who is waiting for a station (red when both lanes are busy), and the start queue for the day. When A1 or B1 is free, it suggests the next team to **Call**. Set the start order with **Queue #** in Teams.
 
