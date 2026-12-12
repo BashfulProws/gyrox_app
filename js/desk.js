@@ -38,9 +38,9 @@ function render() {
   const cfg = cfgOf(store);
   const t = now();
   if (!day) day = todayDay(cfg, t) || '1';
-  bar.innerHTML = brandBar(`<span class="conn ${store.connected ? 'ok' : ''}"></span><span class="chip lime">Registration desk</span>
+  bar.innerHTML = brandBar(`<span class="conn ${store.connected ? 'ok' : ''}"></span><span class="chip lime">Desk</span>
     ${me.role === 'admin' ? '<a class="chip" href="admin.html">Admin</a>' : ''}
-    <button class="chip" id="so" style="padding:6px 10px">${esc(me.full_name || me.username)} · Sign out</button>`);
+    <button class="chip" id="so" style="padding:6px 10px"><span class="wide-only">${esc(me.full_name || me.username)} · </span>Sign out</button>`);
   $('#so').onclick = signOut;
   const f = filter.trim().toLowerCase();
   const views = store.views(t)
@@ -55,19 +55,19 @@ function render() {
       <div class="row mono" style="font-size:12px">${['expected', 'late', 'warming', 'ready', 'racing'].map((s) => `<span class="chip ${STATE[s][1]}">${count(s)} ${STATE[s][0].toLowerCase()}</span>`).join('')}</div>
     </div>
     <input id="q" placeholder="Search team or player name" value="${esc(filter)}" style="margin-bottom:12px;font-size:18px">
-    <div class="panel plain scroll-x"><table>
+    <div class="panel plain scroll-x"><table class="desk-t">
       <thead><tr><th>Team</th><th>Report</th><th>Arrived</th><th>Status</th><th></th></tr></thead>
       <tbody>${views.map((v) => {
         const s = deskState(v, t, cfg);
         const [lbl, col] = STATE[s];
         return `<tr>
-          <td><b class="display" style="font-size:17px">${esc(v.team.name)}</b><div class="muted" style="font-size:12px">${esc(v.team.members)}${v.team.category ? ' · ' + CATS[v.team.category] : ''}</div></td>
-          <td class="mono">${v.team.report_at ? hhmm(new Date(v.team.report_at).getTime()) : '—'}</td>
-          <td><label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" data-arr="${v.team.id}" ${v.team.arrived_at ? 'checked' : ''} ${v.team.called_at || v.raceStart ? 'disabled' : ''} style="width:28px;height:28px">
-            <span class="mono muted" style="font-size:11px">${v.team.arrived_at ? hhmm(new Date(v.team.arrived_at).getTime()) : ''}</span></label></td>
-          <td><span class="chip ${col}">${lbl}${v.team.lane && ['released', 'racing'].includes(s) ? ' · ' + v.team.lane : ''}</span>
+          <td class="dt-name"><b class="display" style="font-size:17px">${esc(v.team.name)}</b><div class="muted" style="font-size:12px">${esc(v.team.members)}${v.team.category ? ' · ' + CATS[v.team.category] : ''}</div></td>
+          <td class="mono dt-rep"><span class="m-only muted">Report </span>${v.team.report_at ? hhmm(new Date(v.team.report_at).getTime()) : '—'}</td>
+          <td class="dt-arr"><label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" data-arr="${v.team.id}" ${v.team.arrived_at ? 'checked' : ''} ${v.team.called_at || v.raceStart ? 'disabled' : ''} style="width:28px;height:28px">
+            <span class="mono muted" style="font-size:11px"><span class="m-only">${v.team.arrived_at ? '' : 'Arrived?'}</span>${v.team.arrived_at ? hhmm(new Date(v.team.arrived_at).getTime()) : ''}</span></label></td>
+          <td class="dt-st"><span class="chip ${col}">${lbl}${v.team.lane && ['released', 'racing'].includes(s) ? ' · ' + v.team.lane : ''}</span>
             ${s === 'warming' ? `<div class="mono muted" style="font-size:11px">ready ${hhmm(new Date(v.team.arrived_at).getTime() + cfg.warmup_min * MIN)}</div>` : ''}</td>
-          <td class="num" style="white-space:nowrap">
+          <td class="num dt-act" style="white-space:nowrap">
             ${s === 'warming' ? `<button class="sm" data-ready="${v.team.id}">Ready now</button>` : ''}
             ${['expected', 'late', 'warming', 'ready'].includes(s) ? `<button class="sm ghost" data-ns="${v.team.id}">No-show</button>` : ''}
             ${s === 'noshow' ? `<button class="sm ghost" data-uns="${v.team.id}">Undo no-show</button>` : ''}</td></tr>`;

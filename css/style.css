@@ -141,7 +141,7 @@ tr.click:hover td { background: var(--panel-2); }
 .tile:hover { background: var(--panel-2); }
 
 /* Banner stripe */
-.stripe { background: var(--lime); color: var(--ink); padding: 10px 16px; font-family: var(--mono); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; transform: rotate(-1deg); margin: 24px -16px; white-space: nowrap; overflow: hidden; }
+.stripe { background: var(--lime); color: var(--ink); padding: 10px 16px; font-family: var(--mono); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; transform: rotate(-1deg); margin: 24px 0; white-space: nowrap; overflow: hidden; }
 
 @media (max-width: 520px) {
   .timer .t { font-size: 24px; }
@@ -158,7 +158,7 @@ tr.click:hover td { background: var(--panel-2); }
 .btns > :only-child { grid-column: 1 / -1; }
 
 /* Team picker under the code box (volunteer app) */
-select.pick { width: 100%; margin-top: 10px; font-size: 15px; }
+select.pick { width: 100%; margin-top: 10px; font-size: 16px; }
 .card.picked { box-shadow: 0 0 0 2px var(--lime); }
 
 /* Simple mode (volunteer) */
@@ -187,3 +187,26 @@ button.go { background: var(--lime); color: var(--ink); border-color: var(--lime
 .reasons { display: flex; flex-wrap: wrap; gap: 6px; }
 .reasons button.sel { background: var(--lime); color: var(--ink); border-color: var(--lime); }
 button.pz { color: var(--amber); border-color: var(--amber); }
+
+/* Phones */
+.m-only { display: none; }
+html, body { overflow-x: hidden; }
+@media (max-width: 600px) {
+  .wide-only { display: none; }
+  .m-only { display: inline; }
+  .topbar { gap: 8px; padding: 10px 12px; }
+  .topbar .chip { letter-spacing: .06em; }
+  .desk-t thead { display: none; }
+  .desk-t, .desk-t tbody { display: block; }
+  .desk-t tr { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .desk-t td { display: block; padding: 0; border: 0; text-align: left; }
+  .desk-t .dt-name { grid-column: 1 / -1; }
+  .desk-t .dt-arr label span { font-size: 12px !important; }
+  .desk-t .dt-rep { grid-column: 1 / -1; order: 1; font-size: 12px; }
+  .desk-t .dt-act { grid-column: 1 / -1; order: 2; display: flex; gap: 8px; white-space: normal !important; }
+  .desk-t .dt-act:empty { display: none; }
+  .desk-t .dt-act { justify-content: flex-end; }
+  .desk-t .dt-act button { padding: 10px 14px; font-size: 13px; }
+  .desk-t .dt-act button[data-ready] { flex: 1; padding: 12px; font-size: 15px; }
+  .desk-t td.empty { grid-column: 1 / -1; }
+}
