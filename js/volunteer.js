@@ -69,7 +69,7 @@ async function ensureSignedIn(p) {
 async function heartbeat() {
   if (!presence || document.hidden) return;
   const { data } = await sb.from('station_presence').update({ last_seen: new Date(now()).toISOString() }).eq('id', presence.id).is('signed_out_at', null).select();
-  if (data && !data.length) { savePresence(null); render(); } // signed out elsewhere
+  if (data && !data.length) { await store.loadAll().catch(() => {}); render(); } // signed out elsewhere: render() sends the phone back to the post list
 }
 
 function setPost(p, keepFocus = false) {
@@ -127,9 +127,18 @@ function postPicker() {
   $$('button[data-post]', app).forEach((b) => b.addEventListener('click', () => setPost(b.dataset.post)));
 }
 
+let moving = false;
 function render() {
   if (!store) return;
   simBanner(store);
+  // Signed out by the admin (or on another device): back to the post list.
+  const mine = presence && store.station_presence?.get(presence.id);
+  if (mine && mine.signed_out_at && !moving) {
+    const was = presence.post;
+    savePresence(null);
+    post = ''; localStorage.setItem('gyrox.post', ''); focusId = null; app.dataset.shell = '';
+    toast(`You were signed out of ${was}. Pick your post to sign in again.`, true);
+  }
   renderBar();
   if (!post) { postPicker(); return; }
   const mySeq = seqForPost(post);
@@ -651,9 +660,11 @@ function bindRotation() {
     if (!m || !presence) return;
     if (!postClear(store, post, store.views(now()), now())) { toast(`${post} is not clear yet`, true); return; }
     b.disabled = true;
+    moving = true;
     const { data, error } = await sb.rpc('rotation_move', { p_id: m.id, p_presence: presence.id });
-    if (error) { toast(errMsg(error), true); b.disabled = false; return; }
+    if (error) { toast(errMsg(error), true); b.disabled = false; moving = false; return; }
     savePresence({ id: data, post: m.to_post, name: presence.name });
+    moving = false;
     post = m.to_post; localStorage.setItem('gyrox.post', post); focusId = null;
     app.dataset.shell = '';
     toast(`You are now at ${post}`);

@@ -1,5 +1,5 @@
 // Network-first service worker: always fetch the latest app, fall back to cache if offline.
-const CACHE = 'gyrox-v12';
+const CACHE = 'gyrox-v13';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
