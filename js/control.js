@@ -42,7 +42,7 @@ function simPanel(store, cfg) {
   return `<div class="panel" style="border-top-color:${on ? '#ff7a00' : 'var(--line)'}">
     <div class="row between"><div><h3 class="display">Simulation ${on ? '<span class="chip amber">ON</span>' : '<span class="chip">off</span>'}</h3>
       <div class="mono muted" style="font-size:12px;margin-top:4px">${on
-        ? `Practice run with the real ${store.teams.size} teams. Every WhatsApp message is blocked (marked "Simulation: not sent"). Day ${esc(raw.sim_day || '?')} runs today from ${esc(raw.sim_start || cfg.start_time)}.`
+        ? `Practice run with the real ${store.teams.size} teams. Every WhatsApp message is blocked (marked "Simulation: not sent"). Day ${esc(raw.sim_day || '?')} runs today from ${esc(raw.sim_start || cfg.start_time)}${Number(raw.sim_speed) > 1 ? `, ${Number(raw.sim_speed)}x faster (a station takes about ${Math.round(240 / raw.sim_speed)} s, a run about ${Math.round(320 / raw.sim_speed)} s)` : ''}.`
         : 'Off: the app is in normal mode. Turn on for the volunteer practice run. WhatsApp is blocked while it is on.'}</div></div>
       <div class="row">${on
         ? `<button class="danger" id="simreset">Reset simulation</button><button id="simoff">Turn simulation off</button>`
@@ -50,12 +50,13 @@ function simPanel(store, cfg) {
     ${on ? `<form id="simf" class="row" style="margin-top:12px;align-items:flex-end" data-keep>
       <label class="f" style="width:150px"><span class="label">Practise which day</span><select name="day"><option value="1" ${String(raw.sim_day) === '1' ? 'selected' : ''}>Day 1 teams</option><option value="2" ${String(raw.sim_day) === '2' ? 'selected' : ''}>Day 2 teams</option></select></label>
       <label class="f" style="width:150px"><span class="label">First report time today</span><input name="start" type="time" value="${esc(raw.sim_start || '')}"></label>
+      <label class="f" style="width:170px"><span class="label">Practice speed</span><select name="speed">${[[1, 'Real speed'], [4, '4x faster'], [6, '6x faster (15-min practice)'], [8, '8x faster']].map(([v, l]) => `<option value="${v}" ${Number(raw.sim_speed || 1) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <button>Save</button>
       <span class="mono muted" style="font-size:12px;max-width:440px">Then Race control → Plan report times for that day (teams without a day: give them one in Race control or import the schedule in Teams).</span>
     </form>
     <div class="row" style="margin-top:10px">
       <button class="${ap.on ? 'warn' : ''}" id="autoplay">${ap.on ? `Stop auto-play (${esc(ap.status)})` : 'Auto-play: move teams through by themselves'}</button>
-      <span class="mono muted" style="font-size:12px">Auto-play ticks arrivals, starts and stops for teams with no volunteer at their post, at real speed, with one late team, one pause and one penalty. Volunteers' taps still work.</span>
+      <span class="mono muted" style="font-size:12px">Auto-play ticks arrivals, starts and stops for teams with no volunteer at their post, at the practice speed, with one late team, one pause and one penalty. Volunteers' taps still work.</span>
     </div>` : ''}
     <p class="mono muted" style="font-size:11px;margin:8px 0 0">Reset wipes only simulation timings, check-ins, pauses, penalties, notifications, sign-ins and messages. Teams, report times and the audit log stay. Go live = Reset, turn simulation off, then switch the board to Live (Projector tab) and turn on auto-release / timed messages (Race control → Timing settings).</p>
   </div>`;
@@ -219,7 +220,7 @@ export function renderControl(pane, c, section = 'live') {
     e.preventDefault();
     const d = new Date(now());
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    saveCfg({ sim_day: e.target.day.value, sim_start: e.target.start.value || null, sim_date: iso }, 'Saved');
+    saveCfg({ sim_day: e.target.day.value, sim_start: e.target.start.value || null, sim_date: iso, sim_speed: Number(e.target.speed.value) || 1 }, 'Saved');
   });
   $('#autoplay', pane)?.addEventListener('click', () => toggleAutoplay(ctx));
   // Only the admin moves a volunteer to another post. Their phone follows by itself.
