@@ -95,13 +95,12 @@ export function alertBarHtml(store) {
     <div class="row between" style="margin-bottom:6px">
       <div class="row mono" style="font-size:12px">
         <span class="tier critical">${crit.length} critical</span><span class="tier high">${high.length} high</span>
-        <span class="tier normal">${events(store).filter((e) => e.tier === 'normal' && ts(e.at) > now() - 10 * MIN).length} normal · 10 min</span>
       </div>
       <div class="row">${soundOn ? '<button class="sm ghost" id="snd-off">Sound on · mute</button>' : '<button class="sm primary" id="snd-on">Turn on alert sound</button>'}</div>
     </div>
     ${crit.map(row).join('')}
     ${high.slice(0, 4).map(row).join('')}
-    ${high.length > 4 ? `<div class="mono amber" style="font-size:12px">+${high.length - 4} more high alerts in the Alerts tab</div>` : ''}
+    ${high.length > 4 ? `<div class="mono amber" style="font-size:12px">+${high.length - 4} more high alerts in Setup › Alert history</div>` : ''}
   </div>`;
 }
 

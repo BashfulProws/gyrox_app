@@ -277,3 +277,17 @@ main.narrow:has(.v1) { padding-bottom: 150px; }
 tr[data-user] td { padding-top: 10px; padding-bottom: 10px; }
 tr[data-user] .display { font-size: 20px; }
 body:has(.v1) #toasts { bottom: 150px; }
+
+/* Admin: bigger tap targets on phones and tablets, long button rows scroll instead of squashing. */
+@media (pointer: coarse), (max-width: 700px) {
+  button.sm, .btn.sm { min-height: 42px; padding: 8px 14px; }
+  .seg-ctl button { min-height: 44px; padding: 10px 14px; }
+  .tabs button { min-height: 48px; }
+  .chip { padding: 6px 10px; }
+  .topbar button.chip { min-height: 38px; }
+}
+.seg-ctl { max-width: 100%; overflow-x: auto; }
+@media (max-width: 700px) {
+  .tabs { padding-right: 0; -webkit-mask-image: none; mask-image: none; gap: 0; }
+  .tabs button { padding: 12px 5px; font-size: 11px; letter-spacing: 0; font-stretch: 100%; flex: 1 1 auto; }
+}
