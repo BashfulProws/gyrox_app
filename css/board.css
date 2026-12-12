@@ -130,3 +130,4 @@ body.board { overflow: hidden; height: 100vh; font-size: 1.4vw; }
 .b-np.warn { color: var(--amber); }
 .b-np.off { display: none; }
 @media (max-width: 900px) { .b-np { font-size: 11px; } .b-snd { font-size: 13px; } }
+.b-vid.tap-yt #ytwrap { pointer-events: auto; opacity: 1; }

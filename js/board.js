@@ -259,7 +259,7 @@ function setStatus(st, info = '') {
   if (el) {
     let title = '';
     try { title = yt?.getVideoData?.()?.title || ''; } catch { /* ignore */ }
-    const txt = { playing: `♪ ${title || 'Music playing'}`, loading: '♪ Loading music…', paused: '♪ Music paused', needs_click: '♪ Click once on this screen to start the music',
+    const txt = { playing: `♪ ${title || 'Music playing'}`, loading: '♪ Loading music…', paused: '♪ Music paused', needs_click: '♪ Click once on this screen to start the music', needs_click_player: '♪ Click the video once to start the music',
       blocked: '♪ This video cannot be played here (skipping)', list_failed: '♪ YouTube refused this playlist: add another link', no_list: '', waiting: '', no_youtube: '♪ YouTube could not load (no internet?)' }[st] || '';
     el.textContent = txt; el.className = 'b-np' + (st === 'playing' ? '' : ' warn') + (txt ? '' : ' off');
   }
@@ -318,7 +318,12 @@ function watchdog() {
   }
   // Loaded but not moving: the browser blocked autoplay until someone clicks.
   if (since > 6000 && (ytState === -1 || ytState === 5 || ytState === 2)) {
-    if (!gesture) setStatus('needs_click'); else { try { yt.playVideo(); } catch { /* ignore */ } }
+    if (!gesture) setStatus('needs_click');
+    else {
+      try { yt.playVideo(); } catch { /* ignore */ }
+      // Still stuck after a click on the page: show the YouTube player itself so one click on it starts it.
+      if (since > 12000) setStatus('needs_click_player');
+    }
   }
 }
 
@@ -365,6 +370,7 @@ function trackEnded() {
 function phaseTick() {
   const has = (bs.playlist || []).length > 0 && ytReady && status === 'playing';
   let want = 'loop';
+  if (status === 'needs_click_player') want = 'clips';
   if (has && bs.mode === 'clips') want = 'clips';
   else if (has && bs.mode === 'auto' && Date.now() < clipUntil) want = 'clips';
   if (want !== showing) {
@@ -373,6 +379,7 @@ function phaseTick() {
     const v = $('#bvid');
     if (v) { v.classList.toggle('show-loop', want === 'loop'); v.classList.toggle('show-clips', want === 'clips'); }
   }
+  $('#bvid')?.classList.toggle('tap-yt', status === 'needs_click_player');
   reportNow();
 }
 

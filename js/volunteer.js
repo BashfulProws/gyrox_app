@@ -73,7 +73,7 @@ async function heartbeat() {
 }
 
 // The post is chosen once, at sign-in. After that only the admin moves a volunteer
-// (Control centre > Move); the phone follows by itself (see followAdmin()).
+// (Volunteers tab > Move); the phone follows by itself (see followAdmin()).
 function setPost(p) {
   post = p;
   localStorage.setItem('gyrox.post', p);

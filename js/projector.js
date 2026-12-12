@@ -21,6 +21,7 @@ function musicLine(nw, n) {
   if (st === 'paused') return 'music paused';
   if (st === 'loading' || st === 'waiting') return 'loading music…';
   if (st === 'needs_click') return '<span class="amber">music is ready but needs one click on the projector screen</span>';
+  if (st === 'needs_click_player') return '<span class="amber">the browser still blocks the music: click once on the video itself on the projector screen</span>';
   if (st === 'blocked') return `<span class="amber">this video can't be played on other sites (YouTube error ${esc(nw.info || '')}), skipping…</span>`;
   if (st === 'list_failed') return '<span class="red">YouTube refused to load this playlist in the board. Try another playlist link (YouTube refuses some lists, often very long ones) or add single video links.</span>';
   if (st === 'no_youtube') return '<span class="red">YouTube could not load on the projector PC (internet?)</span>';

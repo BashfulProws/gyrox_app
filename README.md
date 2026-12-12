@@ -6,7 +6,7 @@ A mobile web app (installable PWA) on **GitHub Pages**, with **Supabase** for lo
 | Page | Who | What |
 |---|---|---|
 | `volunteer.html` | Volunteers / referees (login) | Sign in once at the post the admin gave you (A1–A4, B1–B4, R1–R4); the post is then fixed (no Change post) and only the admin can move the volunteer, and the phone follows by itself. Sign out of the post = handover (no fixed shifts). See the next team coming (proposed / confirmed, with a beep and vibration, and a "Changed" flash), Start / Stop, Pause / Resume, + Penalty (always 10 s, pick the reason), report a problem, ask the admin for a lane switch, undo a mistaken tap (2 min) |
-| `admin.html` | Health Club admins (login) | **Control centre** (simulation mode, station map with who is on each post and who is next, volunteers on duty, all-team timings), **Alerts** (live notifications in 4 tiers with history), **Race control** (arrival ticks, automatic release into the safe lane, schedule drift, WhatsApp approvals), course view, register teams, full edit of every time, pause and penalty, DQ, volunteer logins, leaderboard, CSV export, audit log |
+| `admin.html` | Health Club admins (login) | **Control centre** (live counts, needs attention, station map with who is on each post and who is next, all-team timings), **Alerts** (live notifications in 4 tiers with history), **Race control** (arrival ticks, automatic release into the safe lane, schedule drift, WhatsApp approvals), **Volunteers** (on duty now: Move, Sign out, uncovered posts; logins), register teams, full edit of every time, pause and penalty, DQ, volunteer logins, leaderboard, CSV export, audit log, **Test & reset** (simulation, beta reset) |
 | `board.html` | Projector (admin login) | One live leaderboard for all teams of both days (no categories) + teams on course |
 | `team.html` | Teams (no login) | Pick your team name, see own splits live |
 
@@ -46,7 +46,7 @@ Database triggers write most of them (nothing is missed while the admin screen i
 
 ## Simulation mode
 
-Admin → Control centre → *Turn simulation on*. Uses the real teams; the chosen day runs **today** from the chosen time (real dates are not changed). Every WhatsApp message is blocked in the database and by the sender. *Auto-play* moves teams through posts that have no volunteer signed in (one late team, one pause, one penalty). *Reset simulation* wipes only simulation timings, check-ins, pauses, penalties, notifications, sign-ins and messages; teams, report times and the audit log stay. To go live: Reset, turn simulation off, Projector tab → Live, Race control → turn on auto-release / timed messages.
+Admin → Test & reset → *Turn simulation on*. Uses the real teams; the chosen day runs **today** from the chosen time (real dates are not changed). Every WhatsApp message is blocked in the database and by the sender. *Auto-play* moves teams through posts that have no volunteer signed in (one late team, one pause, one penalty). *Reset simulation* wipes only simulation timings, check-ins, pauses, penalties, notifications, sign-ins and messages; teams, report times and the audit log stay. To go live: Reset, turn simulation off, Projector tab → Live, Race control → turn on auto-release / timed messages.
 
 ## Schedule import
 
@@ -54,4 +54,4 @@ Admin → Teams → *Import the schedule*: paste `team name, day, report time[, 
 
 ## Moving volunteers (admin only)
 
-Volunteers pick their post once, when they sign in, and stay on it. There is no *Change post* button and no automatic rotation. Only the admin moves someone: Control centre → *Volunteers on duty* → *Move* → pick the new post. Their phone switches to the new post by itself, buzzes and shows *Moved by the admin*. If the move leaves the old post empty, the admin gets a High alert. *Sign out* sends a phone back to sign-in. Database add-on: `supabase/admin_move.sql` (safe to re-run; it also switches off the old rotation function; the unused `rotations` table stays).
+Volunteers pick their post once, when they sign in, and stay on it. There is no *Change post* button and no automatic rotation. Only the admin moves someone: Volunteers tab → *On duty now* → *Move* → pick the new post. Their phone switches to the new post by itself, buzzes and shows *Moved by the admin*. If the move leaves the old post empty, the admin gets a High alert. *Sign out* sends a phone back to sign-in. Database add-on: `supabase/admin_move.sql` (safe to re-run; it also switches off the old rotation function; the unused `rotations` table stays).

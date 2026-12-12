@@ -75,7 +75,8 @@ function betaPanel(store) {
   </div>`;
 }
 
-export function renderControl(pane, c) {
+// section: 'live' (Control centre), 'duty' (Volunteers tab: who is on duty, Move, Sign out), 'settings' (Test & reset tab).
+export function renderControl(pane, c, section = 'live') {
   ctx = c;
   const { store } = ctx;
   const t = now();
@@ -134,20 +135,9 @@ export function renderControl(pane, c) {
     .filter((v) => tFilter === 'all' || ph(v) === tFilter)
     .sort((a, b) => (a.team.day ?? 9) - (b.team.day ?? 9) || (ts(a.team.report_at) ?? 9e15) - (ts(b.team.report_at) ?? 9e15) || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || a.team.name.localeCompare(b.team.name));
 
-  pane.innerHTML = `
-    ${simPanel(store, cfg)}
-    ${betaPanel(store)}
-    <div class="row between" style="margin-bottom:10px">
-      <div class="row">${stat(cnt.expected, 'Not arrived')}${stat(cnt.late, 'Late', 'red')}${stat(cnt.arrived, 'Arrived, waiting', 'amber')}${stat(cnt.racing, 'Racing', 'lime')}${stat(cnt.paused, 'Paused', 'amber')}${stat(cnt.finished, 'Finished', 'cyan')}${stat(cnt.noshow, 'No-show / DQ', 'red')}</div>
-      <div class="seg-ctl">${[['today', `Today${today ? ' (Day ' + today + ')' : ''}`], ['1', 'Day 1'], ['2', 'Day 2'], ['all', 'All']].map(([k, l]) => `<button data-ccday="${k}" class="${tDay === k ? 'active' : ''}">${l}</button>`).join('')}</div>
-    </div>
-    ${attention.length ? `<div class="panel plain" style="border-color:var(--amber)"><div class="label amber" style="margin-bottom:6px">Needs attention</div>${attention.join('')}</div>` : ''}
-    <h3 class="display" style="margin:6px 0 8px">Stations · lane A</h3><div class="cc-grid">${['A1', 'A2', 'A3', 'A4'].map(postCard).join('')}</div>
-    <h3 class="display" style="margin:14px 0 8px">Stations · lane B</h3><div class="cc-grid">${['B1', 'B2', 'B3', 'B4'].map(postCard).join('')}</div>
-    <h3 class="display" style="margin:14px 0 8px">Runs (volunteer goes with the team)</h3><div class="cc-grid">${['R1', 'R2', 'R3', 'R4'].map(postCard).join('')}</div>
-    <p class="mono muted" style="font-size:11px">Next · arriving = left the previous post, start now. Next · on the way = on the run that leads here. Proposed = predicted from live pace, can change. A team stays in its lane; a lane switch is only by your approval.</p>
-
-    <div class="panel plain" style="margin-top:14px"><div class="row between"><h3 class="display">Volunteers on duty · ${roster.length}</h3><span class="mono muted" style="font-size:12px">Volunteers pick their post once when they sign in. Only you move them (Move); their phone follows. Handover = one ends their shift, the next signs in.</span></div>
+  const parts = {
+    settings: `${simPanel(store, cfg)}${betaPanel(store) || '<div class="panel plain"><h3 class="display">Beta reset</h3><p class="mono muted" style="font-size:12px">Hidden: the event is live.</p></div>'}`,
+    duty: `    <div class="panel plain" style="margin-top:0"><div class="row between"><h3 class="display">On duty now · ${roster.length}</h3><span class="mono muted" style="font-size:12px">Volunteers pick their post once when they sign in. Only you move them (Move); their phone follows. Handover = you ask them to sign out, the next person signs in at that post.</span></div>
       <table style="margin-top:8px"><thead><tr><th>Post</th><th>Name</th><th>Since</th><th>Last seen</th><th>Handling now</th><th></th></tr></thead><tbody>
       ${roster.map((r) => { const pl = plans[r.post]; const live = t - ts(r.last_seen) < 2 * MIN; return `<tr><td class="display">${esc(r.post)}</td><td>${esc(r.name)}</td><td class="mono">${fmtClock(r.signed_in_at)}</td>
         <td class="mono ${live ? '' : 'amber'}" data-ago="${r.last_seen}"></td><td>${pl ? (pl.here.map((v) => esc(v.team.name)).join(', ') || (pl.next ? `<span class="muted">next: ${esc(pl.next.v.team.name)}</span>` : '<span class="muted">—</span>')) : '—'}</td>
@@ -155,7 +145,16 @@ export function renderControl(pane, c) {
       </tbody></table>
       ${recentOut.length ? `<div class="mono muted" style="font-size:12px;margin-top:6px">Signed out: ${recentOut.map((r) => `${esc(r.name)} (${esc(r.post)}, ${fmtClock(r.signed_out_at)})`).join(' · ')}</div>` : ''}
       ${POSTS.filter((p) => !closed.has(p) && !onDuty(store, p, t).length).length ? `<div class="mono amber" style="font-size:12px;margin-top:6px">No volunteer at: ${POSTS.filter((p) => !closed.has(p) && !onDuty(store, p, t).length).join(', ')}</div>` : ''}
+    </div>`,
+    live: `    <div class="row between" style="margin-bottom:10px">
+      <div class="row cc-stats">${stat(cnt.expected, 'Not arrived')}${stat(cnt.late, 'Late', 'red')}${stat(cnt.arrived, 'Arrived, waiting', 'amber')}${stat(cnt.racing, 'Racing', 'lime')}${stat(cnt.paused, 'Paused', 'amber')}${stat(cnt.finished, 'Finished', 'cyan')}${stat(cnt.noshow, 'No-show / DQ', 'red')}</div>
+      <div class="seg-ctl">${[['today', `Today${today ? ' (Day ' + today + ')' : ''}`], ['1', 'Day 1'], ['2', 'Day 2'], ['all', 'All']].map(([k, l]) => `<button data-ccday="${k}" class="${tDay === k ? 'active' : ''}">${l}</button>`).join('')}</div>
     </div>
+    ${attention.length ? `<div class="panel plain" style="border-color:var(--amber)"><div class="label amber" style="margin-bottom:6px">Needs attention</div>${attention.join('')}</div>` : ''}
+    <h3 class="display" style="margin:6px 0 8px">Stations · lane A</h3><div class="cc-grid">${['A1', 'A2', 'A3', 'A4'].map(postCard).join('')}</div>
+    <h3 class="display" style="margin:14px 0 8px">Stations · lane B</h3><div class="cc-grid">${['B1', 'B2', 'B3', 'B4'].map(postCard).join('')}</div>
+    <h3 class="display" style="margin:14px 0 8px">Runs (volunteer goes with the team)</h3><div class="cc-grid">${['R1', 'R2', 'R3', 'R4'].map(postCard).join('')}</div>
+    <p class="mono muted" style="font-size:11px">Next · arriving = left the previous post, start now. Next · on the way = on the run that leads here. Proposed = predicted from live pace, can change. A team stays in its lane; a lane switch is only by your approval.</p>
 
     <div class="panel plain scroll-x"><div class="row between"><h3 class="display">All teams · timings · ${tv.length}</h3>
       <div class="seg-ctl">${[['all', 'All'], ['notstarted', 'Yet to start'], ['racing', 'Racing'], ['paused', 'Paused'], ['finished', 'Finished'], ['noshow', 'No-show'], ['dq', 'DQ']].map(([k, l]) => `<button data-tf="${k}" class="${tFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div></div>
@@ -171,7 +170,10 @@ export function renderControl(pane, c) {
         <td class="num lime">${v.raceStart ? `<span data-tid="${v.team.id}" data-k="total"></span>` : ''}</td>
         <td><span class="chip ${col}">${l}</span>${v.current ? ` <span class="mono muted" style="font-size:11px">${esc(v.current.post)}</span>` : v.status === 'transition' ? ` <span class="mono muted" style="font-size:11px">→ ${segLabel(v.nextSeq)}</span>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="${SEQS.length + 10}" class="empty">No teams.</td></tr>`}
       </tbody></table>
-      <p class="mono muted" style="font-size:11px">Total = race time − paused time + penalties. Click a team for every time, pause and penalty (all editable).</p></div>`;
+      <p class="mono muted" style="font-size:11px">Total = race time − paused time + penalties. Click a team for every time, pause and penalty (all editable).</p></div>`
+  };
+  pane.innerHTML = parts[section] || parts.live;
+
 
   $$('[data-ccday]', pane).forEach((b) => b.addEventListener('click', () => { tDay = b.dataset.ccday; localStorage.setItem('gyrox.cc.day', tDay); ctx.render(); }));
   $$('[data-tf]', pane).forEach((b) => b.addEventListener('click', () => { tFilter = b.dataset.tf; localStorage.setItem('gyrox.cc.tf', tFilter); ctx.render(); }));
