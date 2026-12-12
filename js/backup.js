@@ -7,7 +7,7 @@
 // read from, not a second live system. Nothing secret is stored in the app or the
 // repo: the sheet address (with its own secret word) lives only in this browser.
 // ---------------------------------------------------------------------------
-import { now, SEQS } from './core.js';
+import { now, SEQS, penTypesText } from './core.js';
 
 const KEY = 'gyrox.backup.url';
 const SENT = 'gyrox.backup.sent';
@@ -32,13 +32,13 @@ export function collect(store) {
     runs.push([s.id, team(s.team_id)?.name || '', team(s.team_id)?.lane || '', s.seq, SEQS[s.seq - 1]?.name || '', s.post, iso(s.started_at), iso(s.ended_at), sec(st?.ms), s.ended_at ? 'stopped' : 'running', user(s.started_by), user(s.ended_by), v?.penaltySec ?? 0]);
   });
 
-  const results = [['team', 'lane', 'day', 'started', 'finished', 'race_seconds', 'paused_seconds', 'penalty_count', 'penalty_seconds', 'final_seconds', 'steps_done', 'status']];
+  const results = [['team', 'lane', 'day', 'started', 'finished', 'race_seconds', 'paused_seconds', 'penalty_count', 'penalty_seconds', 'penalty_types', 'final_seconds', 'steps_done', 'status']];
   [...views.values()].filter((v) => v.raceStart).sort((a, b) => a.raceStart - b.raceStart).forEach((v) => {
-    results.push([v.team.name, v.team.lane || '', v.team.day ?? '', iso(v.raceStart), v.finish ? iso(v.finish) : '', sec(v.parentMs), sec(v.pausedMs), v.penaltyCount, v.penaltySec, sec(v.totalMs), v.doneCount, v.dq ? 'DQ' : v.status]);
+    results.push([v.team.name, v.team.lane || '', v.team.day ?? '', iso(v.raceStart), v.finish ? iso(v.finish) : '', sec(v.parentMs), sec(v.pausedMs), v.penaltyCount, v.penaltySec, penTypesText(v), sec(v.totalMs), v.doneCount, v.dq ? 'DQ' : v.status]);
   });
 
-  const pens = [['penalty_id', 'team', 'post', 'step', 'seconds', 'reason', 'added_at', 'added_by', 'removed_at']];
-  [...store.penalties.values()].forEach((p) => pens.push([p.id, team(p.team_id)?.name || '', p.post || '', p.seq ?? '', Number(p.seconds), p.reason || '', iso(p.created_at), user(p.created_by), iso(p.deleted_at)]));
+  const pens = [['penalty_id', 'team', 'post', 'step', 'type', 'seconds', 'reason', 'added_at', 'added_by', 'removed_at']];
+  [...store.penalties.values()].forEach((p) => pens.push([p.id, team(p.team_id)?.name || '', p.post || '', p.seq ?? '', p.type_name || '', Number(p.seconds), p.reason || '', iso(p.created_at), user(p.created_by), iso(p.deleted_at)]));
 
   const pauses = [['pause_id', 'team', 'post', 'scope', 'reason', 'paused_at', 'resumed_at', 'paused_by']];
   [...store.pauses.values()].forEach((p) => pauses.push([p.id, team(p.team_id)?.name || '', p.post || '', p.scope, p.reason || '', iso(p.paused_at), iso(p.resumed_at), user(p.paused_by)]));

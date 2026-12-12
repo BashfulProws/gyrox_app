@@ -1,6 +1,6 @@
 import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, rankViews,
-  penCell, SEQS, POSTS, STATION_CODES, seqForPost, laneOfPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, watchSession, PENALTY_SEC,
+  penCell, penTypes, penTypesText, SEQS, POSTS, STATION_CODES, seqForPost, laneOfPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, watchSession, PENALTY_SEC,
 } from './core.js';
 import { renderRace, startLoop, extraTables } from './racecontrol.js';
 import { renderProjector } from './projector.js';
@@ -37,7 +37,7 @@ async function boot() {
   }
   watchSession();
   await syncClock();
-  store = createStore({ onChange: () => render(), extra: [...extraTables, 'events', 'station_presence'] });
+  store = createStore({ onChange: () => render(), extra: [...extraTables, 'events', 'station_presence', 'penalty_types'] });
   startLoop({ store, me, render, openTeam });
   startNotify({ store, me, render, openTeam });
   startAutoPush(store);
@@ -60,7 +60,7 @@ function renderBar() {
 // Six tabs. Live = what is happening now. Teams = every team. Results = ranking and full timings.
 // Volunteers = sign-out. Projector = screen and music. Setup = everything done before or after the event.
 const TABS = [['live', 'Live'], ['teams', 'Teams'], ['results', 'Results'], ['staff', 'Volunteers'], ['proj', 'Projector'], ['setup', 'Setup']];
-const SUBS = [['teams', 'Import schedule'], ['timing', 'Timing and messages'], ['backup', 'Backup and reset'], ['alerts', 'Alert history'], ['audit', 'Audit log']];
+const SUBS = [['teams', 'Import schedule'], ['timing', 'Timing and messages'], ['pens', 'Penalty types'], ['backup', 'Backup and reset'], ['alerts', 'Alert history'], ['audit', 'Audit log']];
 
 // Live updates re-draw the page every few seconds. Carry over anything the admin has typed or
 // picked but not saved yet (e.g. the Category dropdown in "Register a team"), so it is not reset.
@@ -209,10 +209,10 @@ function printCodes() {
 }
 
 function exportCsv(views) {
-  const head = ['team', 'day', 'members', 'status', 'dq', 'race_time', 'paused', 'penalties', 'penalty_s', 'final_time', ...SEQS.map((s) => s.short), ...SEQS.slice(0, 7).map((s) => `T${s.short}`)];
+  const head = ['team', 'day', 'members', 'status', 'dq', 'race_time', 'paused', 'penalties', 'penalty_types', 'penalty_s', 'final_time', ...SEQS.map((s) => s.short), ...SEQS.slice(0, 7).map((s) => `T${s.short}`)];
   const lines = [head.join(',')];
   for (const v of views) {
-    const cells = [v.team.name, v.team.day, v.team.members, v.status, v.dq ? 'yes' : '', fmt(v.parentMs), fmt(v.pausedMs), v.penaltyCount, v.penaltySec, fmt(v.totalMs),
+    const cells = [v.team.name, v.team.day, v.team.members, v.status, v.dq ? 'yes' : '', fmt(v.parentMs), fmt(v.pausedMs), v.penaltyCount, penTypesText(v), v.penaltySec, fmt(v.totalMs),
       ...SEQS.map((s) => (v.segTimes[s.seq] ? fmt(v.segTimes[s.seq].ms) : '')),
       ...SEQS.slice(0, 7).map((s) => (v.transitions[s.seq] ? fmt(v.transitions[s.seq].ms) : ''))];
     lines.push(cells.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','));
@@ -407,9 +407,46 @@ function renderSetup(pane) {
   const c = { store, me, render, openTeam };
   if (sub === 'teams') renderAddTeams(sp);
   else if (sub === 'timing') renderRace(sp, c, 'setup');
+  else if (sub === 'pens') renderPenaltyTypes(sp);
   else if (sub === 'backup') renderControl(sp, c, 'backup');
   else if (sub === 'alerts') renderAlerts(sp);
   else renderAudit(sp);
+}
+
+// ---------------------------------------------------------------------------
+// SETUP > Penalty types: name + seconds. No delete (turn off instead). Each penalty keeps the
+// seconds it had when it was given, so changing a type never rewrites past results.
+// ---------------------------------------------------------------------------
+function renderPenaltyTypes(sp) {
+  const types = [...(store.penalty_types?.values() || [])].sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name));
+  const used = (id) => [...store.penalties.values()].filter((p) => p.type_id === id && !p.deleted_at).length;
+  sp.innerHTML = `<div class="panel" data-keep>
+    <h3 class="display">Penalty types</h3>
+    <p class="muted" style="margin:4px 0 12px">The volunteer taps Add penalty and picks one of these. Each penalty adds its seconds to the team's final time when it finishes. Changing a type only affects penalties given afterwards.</p>
+    <table><thead><tr><th>Name</th><th class="num">Seconds</th><th>Shown to volunteers</th><th class="num">Given</th></tr></thead><tbody>
+      ${types.map((t) => `<tr data-pt="${t.id}"><td><input data-f="name" value="${esc(t.name)}" style="max-width:260px"></td>
+        <td class="num"><input data-f="seconds" type="number" min="1" step="0.5" value="${t.seconds}" style="width:90px"></td>
+        <td><button class="sm ${t.active ? 'primary' : 'ghost'}" data-toggle>${t.active ? 'On' : 'Off'}</button></td><td class="num">${used(t.id)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No penalty types yet.</td></tr>'}
+    </tbody></table>
+    <h3 class="display" style="margin-top:18px">Add a type</h3>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><input id="ptn" placeholder="Name, e.g. Dropped weight" style="max-width:260px"><input id="pts" type="number" min="1" step="0.5" placeholder="Seconds" style="width:110px"><button class="primary" id="pta">Add type</button></div>
+  </div>`;
+  const save = async (id, patch, okMsg) => {
+    const { error } = await sb.from('penalty_types').update(patch).eq('id', id);
+    if (error) toast(errMsg(error), true); else toast(okMsg);
+  };
+  $$('tr[data-pt]', sp).forEach((tr) => {
+    const id = tr.dataset.pt; const t = store.penalty_types.get(id);
+    $('[data-f=name]', tr).addEventListener('change', (e) => { const v = e.target.value.trim(); if (!v) { e.target.value = t.name; return; } save(id, { name: v }, 'Name saved'); });
+    $('[data-f=seconds]', tr).addEventListener('change', (e) => { const n = Number(e.target.value); if (!(n > 0)) { e.target.value = t.seconds; toast('Seconds must be more than 0', true); return; } save(id, { seconds: n }, 'Seconds saved'); });
+    $('[data-toggle]', tr).addEventListener('click', () => save(id, { active: !t.active }, t.active ? 'Hidden from volunteers' : 'Shown to volunteers'));
+  });
+  $('#pta', sp).addEventListener('click', async () => {
+    const name = $('#ptn', sp).value.trim(); const n = Number($('#pts', sp).value);
+    if (!name || !(n > 0)) { toast('Give a name and seconds', true); return; }
+    const { error } = await sb.from('penalty_types').insert({ name, seconds: n, sort: types.length + 1 });
+    if (error) toast(errMsg(error), true); else toast(`${name} added`);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -530,6 +567,7 @@ function describe(e) {
   let what = '';
   if (e.tbl === 'segments') what = `${segLabel(r.seq)} on ${r.post}`;
   else if (e.tbl === 'pauses') what = `pause (${r.scope}) “${r.reason}”`;
+  else if (e.tbl === 'penalty_types') what = `penalty type ${r.name} = ${r.seconds}s${r.active === false ? ' (off)' : ''}`;
   else if (e.tbl === 'penalties') what = `penalty +${r.seconds}s “${r.reason}”`;
   else if (e.tbl === 'teams') what = `team ${r.name}`;
   else if (e.tbl === 'profiles') what = `login @${r.username}`;
