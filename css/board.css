@@ -123,3 +123,5 @@ body.board { overflow: hidden; height: 100vh; font-size: 1.4vw; }
   .b-empty { font-size: 12px; }
   .b-help { position: static; font-size: 10px; text-align: center; padding: 10px; }
 }
+
+.b-clock.beta { color: var(--ink, #0b0b0c); background: var(--amber, #ffb020); padding: .2em .6em; border-radius: 4px; letter-spacing: .12em; }
