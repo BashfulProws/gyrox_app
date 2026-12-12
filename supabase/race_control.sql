@@ -168,3 +168,6 @@ create policy admin_all  on public.board_state for all to authenticated using (p
 do $$ begin
   alter publication supabase_realtime add table public.board_state;
 exception when duplicate_object then null; end $$;
+
+-- Supabase projects without default table grants need these for the new tables (RLS still applies).
+grant select, insert, update, delete on public.board_state, public.event_config, public.outbox to authenticated;
