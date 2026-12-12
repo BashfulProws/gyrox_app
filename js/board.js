@@ -27,7 +27,7 @@ async function boot() {
   app.innerHTML = `<div class="b-wrap">
     <header class="b-head">
       <div><div class="label lime" style="font-size:.85vw;white-space:nowrap">GIM's own fitness race · The Health Club</div><div class="b-logo">GYRO<b>X</b></div></div>
-      <div class="b-title">Live<br><span class="lime">Leaderboard</span></div>
+      <div class="b-title"><span id="btlive">Live</span><br><span class="lime">Leaderboard</span></div>
       <span class="spacer"></span>
       <div class="b-filters" id="filters"></div>
       <div class="b-clock" id="clock"></div>
@@ -135,7 +135,12 @@ function draw() {
 function tickTimes() {
   if (!store) return;
   const t = now();
-  $('#clock').textContent = new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  // Beta: no running clock until admin turns on Live mode (Projector tab).
+  const live = !!readBs().live;
+  const ck = live ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'BETA';
+  if ($('#clock').textContent !== ck) $('#clock').textContent = ck;
+  const lt = live ? 'Live' : 'GYROX 26';
+  if ($('#btlive').textContent !== lt) $('#btlive').textContent = lt;
   $$('[data-tid]').forEach((el) => {
     const tm = store.teams.get(el.dataset.tid);
     if (tm) el.textContent = fmt(store.view(tm, t).parentMs);
@@ -198,7 +203,7 @@ function confetti(cv, n) {
 // music all the time (hidden player) and cuts in as video on the admin's cue.
 // Controlled from admin → Projector (table board_state).
 // ---------------------------------------------------------------------------
-const BS = { mode: 'auto', clip_sec: 30, playlist: [], idx: 0, playing: true, muted: false, volume: 80 };
+const BS = { mode: 'auto', live: false, clip_sec: 30, playlist: [], idx: 0, playing: true, muted: false, volume: 80 };
 let bs = { ...BS };
 let clipUntil = 0;
 let yt = null, ytReady = false, ytKey = '', ytState = -1, gesture = false, showing = 'loop', lastNow = '', lastBeat = 0;
@@ -270,6 +275,20 @@ function applyBoard() {
   if (gesture && !bs.muted) { yt.unMute(); yt.setVolume(Number(bs.volume) || 80); } else yt.mute();
   if (bs.playing && ytState !== 1 && ytState !== 3) yt.playVideo();
   if (!bs.playing && ytState === 1) yt.pauseVideo();
+  // Admin pressed "Next song": skip within a YouTube playlist, else move to the next item.
+  const sk = Number(bs.skip) || 0;
+  if (lastSkip === null) lastSkip = sk;
+  else if (sk !== lastSkip) { lastSkip = sk; skipSong(); }
+}
+let lastSkip = null;
+function skipSong() {
+  const list = bs.playlist || [];
+  if (bs.mode === 'auto') { clipUntil = Date.now() + Math.max(5, +bs.clip_sec || 30) * 1000; phaseTick(); }
+  try {
+    const pl = yt.getPlaylist?.();
+    if (pl && pl.length > 1) { yt.nextVideo(); return; } // YouTube wraps to the start at the end
+  } catch { /* ignore */ }
+  if (list.length > 1) trackEnded(); else { try { yt.seekTo(0); yt.playVideo(); } catch { /* ignore */ } }
 }
 
 // At the end of a video (or a whole YouTube playlist), move to the next item.

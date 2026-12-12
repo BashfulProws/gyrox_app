@@ -5,7 +5,7 @@
 // ---------------------------------------------------------------------------
 import { sb, now, $, $$, esc, toast, errMsg } from './core.js';
 
-const BS = { mode: 'auto', clip_sec: 30, playlist: [], idx: 0, playing: true, muted: false, volume: 80 };
+const BS = { mode: 'auto', live: false, clip_sec: 30, playlist: [], idx: 0, playing: true, muted: false, volume: 80 };
 
 function ytOk(u) {
   try {
@@ -41,9 +41,11 @@ export function renderProjector(pane, { store }) {
         <div class="seg-ctl">${[['auto', 'Auto switch'], ['loop', 'GYROX loop only'], ['clips', 'Music video only']].map(([k, l]) => `<button data-mode="${k}" class="${bs.mode === k ? 'active' : ''}">${l}</button>`).join('')}</div>
       </div>
       <div class="row" style="margin-top:12px;gap:8px">
-        <button data-prev>⏮ Previous</button>
+        <button data-prev>⏮ Previous link</button>
         <button class="primary" data-play>${bs.playing ? '⏸ Pause music' : '▶ Play music'}</button>
-        <button data-next>Next ⏭</button>
+        <button data-skip class="primary">Next song ⏭</button>
+        <button data-next title="Next link in the list below">Next link</button>
+        <button data-live class="${bs.live ? 'primary' : ''}">${bs.live ? '● Live mode on' : '○ Beta (no clock)'}</button>
         <button data-mute>${bs.muted ? '🔇 Unmute' : '🔊 Mute'}</button>
         <label class="row" style="gap:8px" data-keep><span class="label">Volume</span><input type="range" min="0" max="100" step="5" value="${bs.volume}" id="vol" style="width:160px;padding:0"></label>
       </div>
@@ -74,9 +76,11 @@ export function renderProjector(pane, { store }) {
   $$('[data-mode]', pane).forEach((b) => b.addEventListener('click', () => save({ mode: b.dataset.mode })));
   $('[data-play]', pane).addEventListener('click', () => save({ playing: !bs.playing }));
   $('[data-mute]', pane).addEventListener('click', () => save({ muted: !bs.muted }));
+  $('[data-skip]', pane).addEventListener('click', () => { if (!list.length) return toast('Add a playlist link first', true); const latest = store.board_state?.get(1)?.state || {}; save({ skip: (Number(latest.skip) || 0) + 1, playing: true }, 'Skipping to the next song'); });
   $('[data-next]', pane).addEventListener('click', () => list.length && save({ idx: (cur + 1) % list.length, playing: true }));
   $('[data-prev]', pane).addEventListener('click', () => list.length && save({ idx: (cur - 1 + list.length) % list.length, playing: true }));
   $('#vol', pane).addEventListener('change', (e) => save({ volume: +e.target.value }));
+  $('[data-live]', pane)?.addEventListener('click', () => { const on = !(store.board_state?.get(1)?.state || {}).live; save({ live: on }, on ? 'Live mode on' : 'Back to beta'); });
   $('#timing', pane).addEventListener('submit', (e) => { e.preventDefault(); save({ clip_sec: +e.target.clip_sec.value }, 'Timing saved'); });
   $('#addv', pane).addEventListener('submit', (e) => {
     e.preventDefault();
