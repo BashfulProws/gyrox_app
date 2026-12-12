@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="robots" content="noindex">
+<title>GYROX · Volunteer DEMO</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+<style>
+/* Demo-only styles. Everything else comes from the real app's stylesheet so it looks the same. */
+.demobar { background: repeating-linear-gradient(45deg, #ff7a00, #ff7a00 14px, #ffa200 14px, #ffa200 28px); color: #111; font-family: var(--mono); font-weight: 700; font-size: 12px; letter-spacing: .12em; text-align: center; padding: 6px 8px; text-transform: uppercase; }
+body.touring main { padding-bottom: 380px; }
+#tour .blk { position: fixed; inset: 0; z-index: 90; }
+#tour .blk.dim { background: rgba(0,0,0,.78); }
+#tour .spot { position: fixed; z-index: 91; border-radius: 6px; border: 2px solid var(--lime); box-shadow: 0 0 0 9999px rgba(0,0,0,.78); pointer-events: none; transition: all .2s; }
+#tour .tcard { position: fixed; z-index: 95; left: 50%; transform: translateX(-50%); width: min(94vw, 460px); background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--lime); border-radius: var(--radius); padding: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.7); max-height: 78vh; overflow-y: auto; }
+#tour .tcard.bottom { bottom: 12px; }
+#tour .tcard.center { top: 50%; transform: translate(-50%, -50%); }
+#tour .tcard p { margin: 8px 0 0; font-size: 15px; line-height: 1.4; }
+#tour .dots { display: flex; gap: 4px; margin: 10px 0 12px; }
+#tour .dots i { flex: 1; height: 4px; background: var(--line); border-radius: 2px; }
+#tour .dots i.on { background: var(--lime); }
+#tour .mock { margin-top: 10px; pointer-events: none; }
+#tour .mock .v-alert { margin-bottom: 0; }
+.hintpulse { animation: alpulse 1.2s infinite; }
+.demonote { border: 1px dashed var(--amber); color: var(--amber); font-family: var(--mono); font-size: 13px; padding: 10px 12px; border-radius: var(--radius); margin-bottom: 12px; }
+.pgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 14px; }
+.pgrid div { font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); border-left: 3px solid var(--lime); padding: 6px; border-radius: 2px; }
+.pgrid div.un { border-left-color: var(--red); color: var(--red); }
+.pgrid div.me { background: #1f2606; }
+</style>
+</head>
+<body>
+<div class="demobar">DEMO · practice copy · fake teams · nothing is saved or sent</div>
+<header class="topbar" id="bar"></header>
+<main class="narrow" id="app"></main>
+<main class="narrow" id="adminwrap" style="padding-top:0"></main>
+<div id="tour"></div>
+
+<script>
+// ============================================================================
+// GYROX volunteer DEMO. Standalone: no network calls, no Supabase, no logins,
+// nothing is stored except one "guide already seen" flag on this phone.
+// ============================================================================
+(() => {
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const now = () => Date.now();
+const fmt = (ms) => { if (ms == null || isNaN(ms)) return '--:--'; const s = Math.max(0, Math.floor(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+const hhmm = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const STATIONS = ['Burpee Broad Jumps', 'Weighted Lunges', "Farmer's Carry", 'Spider-Man Crawl'];
+const POSTS = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'R1', 'R2', 'R3', 'R4'];
+const isRun = (p) => p[0] === 'R';
+const seqFor = (p) => (isRun(p) ? +p[1] * 2 : +p[1] * 2 - 1);
+const stationName = (p) => (isRun(p) ? `1 km Run ${p[1]}` : STATIONS[+p[1] - 1]);
+const shortName = (p) => (isRun(p) ? `R${p[1]}` : `S${p[1]}`);
+const NAMES = ['Falcons', 'Tigers', 'Wolves', 'Eagles', 'Sharks', 'Cobras', 'Panthers', 'Rhinos', 'Hawks', 'Lions', 'Bears', 'Jaguars'];
+const MEMBERS = ['Asha · Dev', 'Mira · Karan', 'Zoya · Neel', 'Ira · Veer', 'Tara · Rohan', 'Anya · Kabir'];
+const PENALTY_REASONS = ['Early tag', "Tag/switch at Farmer's Carry or run", 'No arm band', 'Incomplete laps or reps', 'Technique not followed', 'Left the marked route', 'Lighter load', 'Unsafe handling of weights', 'Interfering with other teams'];
+
+// ---------- small UI helpers (same classes as the real app) ----------
+function toast(msg, err = false) {
+  let box = $('#toasts');
+  if (!box) { box = document.createElement('div'); box.id = 'toasts'; document.body.append(box); }
+  const el = document.createElement('div');
+  el.className = 'toast' + (err ? ' err' : ''); el.textContent = msg; box.append(el);
+  setTimeout(() => el.remove(), err ? 6000 : 3500);
+}
+function modal(html, onMount) {
+  const back = document.createElement('div');
+  back.className = 'modal-back'; back.style.zIndex = 120;
+  back.innerHTML = `<div class="modal">${html}</div>`;
+  const close = () => back.remove();
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  document.body.append(back);
+  $$('[data-close]', back).forEach((b) => b.addEventListener('click', close));
+  onMount?.(back.firstElementChild, close);
+  return close;
+}
+function ask({ title, fields, submit = 'Save', danger = false }) {
+  return new Promise((resolve) => {
+    let done = false;
+    modal(`<h3 class="display" style="margin-bottom:14px">${esc(title)}</h3><form class="stack">${fields.map((f) => `<label class="f"><span class="label">${esc(f.label)}</span>${f.type === 'select'
+      ? `<select name="${f.name}">${f.options.map((o) => `<option ${o === f.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+      : `<input name="${f.name}" ${f.required === false ? '' : 'required'} value="${esc(f.value ?? '')}" autocomplete="off">`}</label>`).join('')}
+      <div class="btns"><button type="button" data-close class="ghost">Cancel</button><button class="${danger ? 'danger' : 'primary'}">${esc(submit)}</button></div></form>`, (el, close) => {
+      const f = $('form', el);
+      f.addEventListener('submit', (e) => { e.preventDefault(); done = true; resolve(Object.fromEntries(new FormData(f))); close(); });
+      $('[data-close]', el).addEventListener('click', () => { if (!done) resolve(null); });
+    });
+  });
+}
+function askReason({ title, withSeconds = false }) {
+  return new Promise((resolve) => {
+    let done = false;
+    modal(`<h3 class="display" style="margin-bottom:14px">${esc(title)}</h3><form class="stack">
+      ${withSeconds ? `<label class="f"><span class="label">Seconds to add</span><input name="s" type="number" inputmode="decimal" step="0.1" min="0.1" required></label>
+      <div class="row">${[10, 15, 30, 60].map((s) => `<button type="button" class="sm" data-s="${s}">+${s}s</button>`).join('')}</div>` : ''}
+      <label class="f"><span class="label">Reason</span><input name="r" required autocomplete="off"></label>
+      <div class="reasons">${(withSeconds ? PENALTY_REASONS.slice(0, 6) : ['Station busy', 'Course blocked', 'Equipment issue', 'Medical check']).map((r) => `<button type="button" class="sm ghost" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+      <div class="btns"><button type="button" data-close class="ghost">Cancel</button><button class="primary">Confirm</button></div></form>`, (el, close) => {
+      const f = $('form', el);
+      $$('[data-s]', el).forEach((b) => b.addEventListener('click', () => { f.s.value = b.dataset.s; }));
+      $$('[data-r]', el).forEach((b) => b.addEventListener('click', () => { f.r.value = b.dataset.r; $$('[data-r]', el).forEach((x) => x.classList.toggle('sel', x === b)); }));
+      f.addEventListener('submit', (e) => { e.preventDefault(); done = true; resolve({ s: f.s?.value, r: f.r.value }); close(); });
+      $('[data-close]', el).addEventListener('click', () => { if (!done) resolve(null); });
+    });
+  });
+}
+function beep(kind = 'normal') {
+  try {
+    beep.ctx = beep.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const a = beep.ctx; if (a.state === 'suspended') a.resume();
+    (kind === 'critical' ? [988, 740, 988, 740] : kind === 'high' ? [880, 1320] : [1046]).forEach((f, i) => {
+      const o = a.createOscillator(); const g = a.createGain(); o.connect(g); g.connect(a.destination);
+      o.frequency.value = f; g.gain.value = 0.15; const t0 = a.currentTime + i * 0.18; o.start(t0); o.stop(t0 + 0.15);
+    });
+  } catch { /* no audio */ }
+}
+function alertMe(kind) { if (navigator.vibrate) navigator.vibrate(kind === 'high' || kind === 'critical' ? [200, 100, 200] : [120]); beep(kind); }
+
+// ---------- demo state (all in memory) ----------
+const S = {
+  post: '', name: 'Demo Volunteer', signedIn: false,
+  teams: [], doneId: null, focusId: null, tid: 0, spawned: 0,
+  started: 0, finished: 0, spawnAt: 0, busyAt: 0, penAt: 0, rot: null, rotDone: false, shiftAt: 0, shiftShown: false,
+  uncovered: new Set(['B3']), feed: [], myUncovered: null,
+};
+let tour = { open: false, i: 0 };
+const seen = () => { try { return localStorage.getItem('gyroxdemo.seen') === '1'; } catch { return false; } };
+const markSeen = () => { try { localStorage.setItem('gyroxdemo.seen', '1'); } catch { /* ignore */ } };
+
+function log(tier, text) { S.feed.unshift({ tier, text, at: now() }); S.feed = S.feed.slice(0, 40); renderAdmin(); }
+
+function mkTeam(etaMs) {
+  const n = S.tid++;
+  const seq = seqFor(S.post);
+  return { id: 't' + n, name: 'Demo ' + NAMES[n % NAMES.length], members: MEMBERS[n % MEMBERS.length], lane: S.post[0] === 'B' ? 'B' : 'A',
+    state: 'onway', eta: now() + etaMs, dueAt: 0, raceStart: seq > 1 ? now() - (seq - 1) * 210000 - 30000 : null,
+    pausedMs: 0, segPaused: 0, pause: null, segStart: null, segMs: null, doneAt: 0, pens: [], from: seq > 1 ? (seq - 1 === 1 ? 'S1' : shortName(seq - 1)) : 'MPH' };
+}
+const byId = (id) => S.teams.find((t) => t.id === id);
+const parentMs = (v, t = now()) => (v.raceStart ? (v.pause ? v.pause.at : t) - v.raceStart - v.pausedMs + v.pens.reduce((a, p) => a + p.s * 1000, 0) : null);
+const segMsOf = (v, t = now()) => (v.state === 'done' ? v.segMs : v.segStart ? (v.pause ? v.pause.at : t) - v.segStart - v.segPaused : null);
+const onTeams = () => S.teams.filter((t) => t.state === 'on');
+const dueTeams = () => S.teams.filter((t) => t.state === 'due');
+const stationBusy = () => !isRun(S.post) && onTeams().length > 0;
+const postClear = () => !onTeams().length && !dueTeams().length && !S.teams.some((t) => t.state === 'onway' && t.eta - now() < 30000);
+
+// ---------- actions ----------
+function startTeam(v, auto = false) {
+  if (v.state !== 'due') return;
+  v.state = 'on'; v.segStart = now(); if (!v.raceStart) v.raceStart = now();
+  S.started++; if (S.started === 2 && !S.busyAt) { S.busyAt = now() + 10000; S.penAt = now() + 8000; }
+  toast(`${v.name} started on ${S.post}${auto ? ' (the demo tapped for you)' : ''}`);
+  log('info', `${S.post}: ${v.name} started${isRun(S.post) ? ' (left MPH)' : ''}`);
+  render();
+}
+function stopTeam(v, auto = false) {
+  if (v.state !== 'on') return;
+  if (v.pause) resumeTeam(v, true);
+  v.state = 'done'; v.segMs = now() - v.segStart - v.segPaused; v.doneAt = now(); S.doneId = v.id; S.focusId = null; S.finished++;
+  toast(`${v.name} stopped on ${S.post}${auto ? ' (the demo tapped for you)' : ''}`);
+  log('info', `${S.post}: ${v.name} stopped ${fmt(v.segMs)}${isRun(S.post) ? ' (back at MPH)' : ''}`);
+  render();
+}
+function pauseTeam(v, reason = 'Reason not given yet') {
+  if (v.pause) return;
+  v.pause = { at: now(), reason };
+  toast(`${v.name} paused`); log('normal', `${S.post}: ${v.name} PAUSED · ${reason}`);
+}
+function resumeTeam(v, quiet = false) {
+  if (!v.pause) return;
+  const d = now() - v.pause.at; v.pausedMs += d; if (v.segStart) v.segPaused += d; v.pause = null;
+  if (v.state === 'onway') v.eta = Math.max(v.eta, now() + 6000);
+  if (!quiet) { toast(`${v.name} resumed`); log('info', `${S.post}: ${v.name} resumed`); }
+}
+async function doPenalty(v) {
+  const r = await askReason({ title: `Penalty for ${v.name}`, withSeconds: true });
+  if (!r) return;
+  v.pens.push({ s: Number(r.s), r: r.r }); toast(`+${r.s}s logged for ${v.name}`);
+  log('normal', `${S.post}: penalty +${r.s}s for ${v.name} · ${r.r}`); render();
+}
+async function doPause(v) {
+  pauseTeam(v); render();
+  const r = await askReason({ title: `${v.name} is paused. Why?` });
+  if (r && r.r.trim() && v.pause) { v.pause.reason = r.r; log('info', `${S.post}: pause reason · ${r.r}`); render(); }
+}
+async function doIssue() {
+  const r = await ask({ title: `Problem at ${S.post}`, submit: 'Send to admin', danger: true, fields: [
+    { name: 'k', label: 'What happened', type: 'select', value: 'Equipment broken', options: ['Equipment broken', 'Station cannot be used', 'Injury / medical', 'Need help at this post', 'Other'] },
+    { name: 'd', label: 'Details (optional)', required: false }] });
+  if (!r) return;
+  toast('Sent. The admin gets an alarm.');
+  log('critical', `${S.post}: ${r.k}${r.d ? ' · ' + r.d : ''} · from ${S.name}`); alertMe('critical');
+  setTimeout(() => { if (S.post) { toast('Admin acknowledged your report. Help is on the way.'); log('info', `Admin acknowledged the ${S.post} report`); } }, 6000);
+}
+function doLaneReq(v) {
+  const to = S.post[0] === 'A' ? 'B' : 'A', target = to + S.post[1];
+  if (!confirm(`Ask the admin to move ${v.name} to lane ${to} (${target})? The team keeps waiting until the admin approves.`)) return;
+  toast('Request sent to the admin'); log('high', `Lane switch request: ${v.name} → ${target} · ${S.post} is busy · asked by ${S.name}`);
+  v.laneReq = true; alertMe('normal'); render();
+  setTimeout(() => {
+    if (!S.teams.includes(v)) return;
+    S.teams = S.teams.filter((t) => t !== v); toast(`Admin approved: ${v.name} goes to ${target}`); log('info', `Admin approved: ${v.name} moved to ${target}`); render();
+  }, 7000);
+}
+function nextTeam() { S.focusId = null; S.doneId = null; render(); }
+
+// ---------- sign in / posts ----------
+async function pickPost(p) {
+  S.post = p; S.teams = []; S.doneId = null; S.focusId = null; S.spawned = 0; S.started = 0; S.finished = 0; S.busyAt = 0; S.penAt = 0;
+  S.rot = null; S.rotDone = false; S.shiftShown = false; S.shiftAt = 0; S.spawnAt = now() + 4000; S.myUncovered = null;
+  if (!tour.open) {
+    const r = await ask({ title: `Sign in at ${p}`, submit: 'Sign in', fields: [{ name: 'n', label: 'Your name (type anything)', value: S.name }] });
+    if (r && r.n.trim()) { S.name = r.n.trim(); S.signedIn = true; toast(`Signed in at ${p} as ${S.name}`); log('normal', `${S.name} signed in at ${p}`); }
+    else { S.signedIn = false; toast('Not signed in: the admin cannot see you at this post', true); }
+  } else { S.signedIn = true; log('normal', `${S.name} signed in at ${p}`); }
+  S.uncovered.delete(p);
+  render(); window.scrollTo({ top: 0 });
+  if (tour.open && tour.i === 1) setTimeout(() => go(tour.i + 1), 150);
+}
+function leavePost() { S.post = ''; S.teams = []; render(); }
+
+function handover() {
+  const p = S.post; if (!p) return;
+  S.uncovered.add(p); S.myUncovered = p; S.post = ''; S.teams = []; S.signedIn = false; S.shiftAt = 0; S.shiftShown = false; S.rot = null;
+  toast('Signed out. The next volunteer signs in on their phone.');
+  log('high', `${p} is UNCOVERED: ${S.name} ended their shift (hand over)`); alertMe('high');
+  setTimeout(() => { S.uncovered.delete(p); if (S.myUncovered === p) S.myUncovered = null; log('normal', `Riya signed in at ${p} · covered again`); render(); }, 9000);
+  render(); window.scrollTo({ top: 0 });
+}
+function rotationMove() {
+  const m = S.rot; if (!m) return;
+  if (!postClear()) { toast(`${S.post} is not clear yet`, true); return; }
+  const old = S.post;
+  log('normal', `Rotation round 1: ${S.name} moved ${old} → ${m.to}, Riya took over ${old}`);
+  S.post = m.to; S.teams = []; S.doneId = null; S.focusId = null; S.rot = null; S.rotDone = true; S.spawnAt = now() + 5000; S.spawned = 0; S.started = 0; S.finished = 0; S.busyAt = 0; S.penAt = 0;
+  S.shiftAt = now() + 40000; S.shiftShown = false;
+  toast(`You are now at ${S.post}`); render(); window.scrollTo({ top: 0 });
+}
+
+// ---------- director: makes the world move by itself ----------
+function director() {
+  if (!S.post || tour.open) return;
+  const t = now(); let ch = false;
+  for (const v of S.teams) {
+    if (v.state === 'onway' && v.pauseAuto && t >= v.pauseAuto && v.pause) { resumeTeam(v); v.pauseAuto = 0; ch = true; }
+    if (v.state === 'onway' && !v.pause && t >= v.eta) { v.state = 'due'; v.dueAt = t; alertMe('high'); toast(`${v.name} is arriving at ${S.post}`); ch = true; }
+    if (v.state === 'due' && !v.pause && t - v.dueAt > 45000 && !stationBusy() && !tour.open) { startTeam(v, true); ch = true; }
+    if (v.state === 'on' && !v.pause && t - v.segStart > 60000) { stopTeam(v, true); ch = true; }
+    if (v.state === 'done' && t - v.doneAt > 35000) { S.teams = S.teams.filter((x) => x !== v); if (S.doneId === v.id) S.doneId = null; ch = true; }
+  }
+  const live = S.teams.filter((v) => v.state !== 'done');
+  if (!S.rot && live.length < 2 && t >= S.spawnAt) {
+    const v = mkTeam(13000); S.spawned++;
+    if (S.spawned === 2) { v.pause = { at: t, reason: 'Delay at the previous post' }; v.pauseAuto = t + 16000; v.eta = t + 20000; }
+    S.teams.push(v); S.spawnAt = t + 26000; alertMe('normal'); ch = true;
+  }
+  if (S.busyAt && t >= S.busyAt && !isRun(S.post) && onTeams().length) { S.busyAt = 0; const v = mkTeam(5000); S.teams.push(v); ch = true; }
+  else if (S.busyAt && t >= S.busyAt && isRun(S.post)) S.busyAt = 0;
+  if (S.penAt && t >= S.penAt && onTeams().length) {
+    S.penAt = 0; const v = onTeams()[0]; v.pens.push({ s: 10, r: 'Early tag' });
+    toast(`Referee added +10s to ${v.name} (Early tag)`); log('normal', `${S.post}: referee penalty +10s ${v.name} · Early tag`); alertMe('normal'); ch = true;
+  }
+  if (!S.rot && !S.rotDone && S.finished >= 2) {
+    const n = (+S.post[1] % 4) + 1;
+    S.rot = { to: S.post[0] + n }; alertMe('high'); toast('New posting from the admin: see the banner at the top'); log('normal', `Rotation round 1 approved: ${S.name} ${S.post} → ${S.rot.to}`); ch = true;
+  }
+  if (S.shiftAt && !S.shiftShown && t >= S.shiftAt) { S.shiftShown = true; alertMe('high'); log('normal', `Riya is waiting at ${S.post} to take over from ${S.name}`); ch = true; }
+  if (ch) render();
+}
+
+// ---------- rendering ----------
+function renderBar() {
+  $('#bar').innerHTML = `<a class="brand" href="#" onclick="return false">GYRO<b>X</b></a><span class="spacer"></span>
+    <button class="chip" id="guide" style="padding:6px 10px">Guide</button>
+    ${S.post ? `<button class="chip lime" id="chpost" style="padding:6px 10px">${S.post}</button>` : ''}
+    <button class="chip" id="me" style="padding:6px 10px">${esc(S.signedIn ? S.name : S.post ? S.name + ' · not signed in' : 'Demo Volunteer')}</button>`;
+  $('#guide').onclick = () => startTour(0);
+  $('#chpost')?.addEventListener('click', leavePost);
+  $('#me').onclick = () => modal(`<h3 class="display">${esc(S.name)}</h3><p class="label" style="margin:8px 0 16px">volunteer · demo account</p><div class="stack">
+    ${S.post ? `<button id="ho" class="warn">End my shift at ${S.post} (hand over)</button>` : ''}
+    <button id="rg">Replay the guide</button><button data-close class="ghost">Close</button></div>`, (el, close) => {
+    $('#ho', el)?.addEventListener('click', () => { close(); handover(); });
+    $('#rg', el).addEventListener('click', () => { close(); startTour(0); });
+  });
+}
+
+function picker() {
+  app.dataset.shell = '';
+  const row = (l, title) => `<div class="label" style="margin:16px 0 8px">${title}</div><div class="posts">${[1, 2, 3, 4].map((n) => `<button data-post="${l}${n}">${l}${n}</button>`).join('')}</div>`;
+  app.innerHTML = `${S.myUncovered ? `<div class="demonote">You ended your shift. The admin now sees ${S.myUncovered} as UNCOVERED until the next volunteer signs in (the demo does that in a few seconds). Pick a post to carry on.</div>` : ''}
+    <div class="panel"><div class="label lime">Step 1</div><h2 class="display" style="margin:6px 0 4px">Where are you posted?</h2>
+    <p class="muted mono" style="font-size:13px">A and B are the two lanes of each station. R1–R4 are the 1 km runs (you walk with the team).</p>
+    ${row('A', 'Lane A · stations 1–4')}${row('B', 'Lane B · stations 1–4')}${row('R', 'Runs · after each station')}
+    <div class="label" style="margin-top:16px">${STATIONS.map((s, i) => `${i + 1} ${esc(s)}`).join(' · ')}</div></div>
+    <div class="demonote">Demo tip: try an A post, then come back and try an R post. Each has its own flow.</div>`;
+  $$('button[data-post]', app).forEach((b) => b.addEventListener('click', () => pickPost(b.dataset.post)));
+}
+
+const app = $('#app');
+function strip(v) {
+  const seq = seqFor(S.post);
+  return `<div class="strip">${[1, 2, 3, 4, 5, 6, 7, 8].map((s) => {
+    let c = ''; if (s < seq || (s === seq && v.state === 'done')) c = 'done'; else if (s === seq && v.state === 'on') c = v.pause ? 'paused' : 'on';
+    return `<div class="${c} ${s % 2 === 0 ? 'run' : ''}"></div>`; }).join('')}</div>`;
+}
+function chipFor(v) {
+  if (v.pause) return '<span class="chip amber pulse">Paused</span>';
+  if (v.state === 'on') return `<span class="chip lime">On ${S.post}</span>`;
+  if (v.state === 'done') return '<span class="chip cyan">Done here</span>';
+  if (v.state === 'due') return '<span class="chip lime">Arriving</span>';
+  return `<span class="chip">Moving to ${shortName(S.post)}</span>`;
+}
+
+function rotationHtml() {
+  const m = S.rot; if (!m) return '';
+  const clear = postClear();
+  const busyWith = onTeams()[0]?.name || dueTeams()[0]?.name || S.teams.find((t) => t.state === 'onway')?.name;
+  return `<div class="v-alert changed" id="rotbox"><div class="label amber">Rotation · round 1</div><div class="big">Your new posting: ${m.to}</div>
+    <div class="mono" style="font-size:13px;margin:4px 0 10px">Riya takes over ${S.post}. ${clear ? 'Your post is clear: move now.' : `Finish with ${esc(busyWith || 'the current team')} first. The button unlocks when ${S.post} has no team on it or on the way.`}</div>
+    <button class="${clear ? 'primary' : 'ghost'} big" data-rotmove ${clear ? '' : 'disabled'} style="width:100%">${clear ? `Move now → ${m.to}` : 'Waiting for a clear post'}</button></div>`;
+}
+function shiftHtml() {
+  if (!S.shiftShown || S.rot) return '';
+  const clear = postClear();
+  return `<div class="v-alert" id="shiftbox"><div class="label lime">Shift change</div><div class="big">Riya is here to take over</div>
+    <div class="mono" style="font-size:13px;margin:4px 0 10px">${clear ? `${S.post} is clear. Hand over now: Riya signs in and you are free.` : `Finish with the current team first. You can also tap your name above, then “End my shift”.`}</div>
+    <button class="${clear ? 'warn' : 'ghost'} big" data-handover ${clear ? '' : 'disabled'} style="width:100%">${clear ? 'End my shift (hand over)' : 'Waiting for a clear post'}</button></div>`;
+}
+function incomingHtml(mainId) {
+  const nx = S.teams.filter((v) => v.state === 'onway' || v.state === 'due').sort((a, b) => (a.state === 'due' ? -1 : 1) - (b.state === 'due' ? -1 : 1) || a.eta - b.eta)[0];
+  if (!nx || nx.id === mainId) return '';
+  const what = nx.state === 'due' ? (isRun(S.post) ? 'Arriving now · be at the MPH door' : 'Arriving now · get ready to start') : `On the way · ~${hhmm(nx.eta)}`;
+  const conf = nx.eta - now() < 30000 || nx.state === 'due';
+  return `<div class="v-alert" id="incoming"><div class="label lime">Next team for ${S.post}</div>
+    <div class="row between"><span class="big">${esc(nx.name)}</span><span class="pill ${conf ? 'conf' : ''}">${conf ? 'confirmed' : 'proposed'}</span></div>
+    <div class="mono" style="font-size:13px">${what}${nx.pause ? ' · team is paused' : ''} · lane ${nx.lane} · ${esc(nx.members)}</div></div>`;
+}
+function bigCard(v) {
+  const run = isRun(S.post), id = v.id;
+  const head = (state, cls = '') => `<div class="s-state ${cls}">${state}</div><div class="row between" style="margin-top:6px"><div><div class="display" style="font-size:40px">${esc(v.name)}</div>
+    <div class="muted">${esc(v.members)} · Lane ${v.lane}</div></div>${S.focusId === id ? '<button class="sm ghost" data-next>Close</button>' : ''}</div>`;
+  const total = `<div class="s-total">Total time <span data-tid="${id}" data-k="parent">${fmt(parentMs(v))}</span></div>`;
+  const pen = v.pens.length ? `<div class="mono red" style="font-size:13px;margin-top:8px">+${v.pens.reduce((a, p) => a + p.s, 0)}s penalties <span class="muted">· ${v.pens.map((p) => `${p.s}s ${esc(p.r)}`).join(' · ')}</span></div>` : '';
+  const extras = `<div class="btns s-extras" style="margin-top:10px"><button class="ghost" data-act="penalty" data-id="${id}">+ Penalty</button>${v.raceStart ? `<button class="ghost pz" data-act="pause" data-id="${id}">Pause</button>` : '<span></span>'}</div>`;
+  if (v.pause) return `<div class="s-card paused">${head('Paused', 'amber')}<div class="s-clock amber" data-tid="${id}" data-k="${v.state === 'on' ? 'seg' : 'parent'}">--:--</div>
+    <p class="mono amber" style="font-size:13px">${esc(v.pause.reason)}</p><button class="warn huge" data-act="resume" data-id="${id}">Resume</button>${total}</div>`;
+  if (v.state === 'on') return `<div class="s-card on">${head(run ? `On ${S.post} · tap Stop when they are back at MPH` : `On ${S.post} · tap Stop when they finish`, 'lime')}
+    <div class="s-clock" data-tid="${id}" data-k="seg">--:--</div>${total}${run ? '<div class="mono muted" style="font-size:12px;margin-bottom:8px">You are escorting this team on the 1 km run.</div>' : ''}
+    <button class="danger huge" id="stopbtn" data-act="stop" data-id="${id}">Stop</button>${extras}${pen}</div>`;
+  if (v.state === 'done') return `<div class="s-card done">${head('Done ✓', 'cyan')}<div class="s-clock cyan">${fmt(v.segMs)}</div><div class="s-total">Time on ${S.post}</div>
+    <button class="primary huge" data-next>Next team</button>${extras}${pen}</div>`;
+  if (v.state === 'due') {
+    if (stationBusy()) return waitCard(v);
+    return `<div class="s-card ready">${head(run ? 'At the MPH door · walk out with them, tap Start when they leave MPH' : 'Up next · tap Start on the signal', 'green')}${v.raceStart ? total : ''}
+      <button class="go huge ${v.hint ? 'hintpulse' : ''}" id="startbtn" data-act="start" data-id="${id}">Start</button></div>`;
+  }
+  return `<div class="s-card idle">${head('Not at your post yet', 'muted')}<p class="mono" style="font-size:14px">${esc(v.name)} is on the way to ${S.post}${v.pause ? ' but is paused' : ''}. Expected about ${hhmm(v.eta)}. Their card appears here when they arrive.</p>
+    <button class="ghost huge" data-next>Back</button></div>`;
+}
+function waitCard(v) {
+  const id = v.id, busyName = onTeams()[0]?.name;
+  return `<div class="s-card ready" style="margin-top:12px">${`<div class="s-state green">Waiting · ${S.post} is busy</div><div class="display" style="font-size:30px;margin-top:6px">${esc(v.name)}</div>`}
+    <p class="mono amber" style="font-size:14px">${S.post} is busy with ${esc(busyName)}. This team stays in lane ${S.post[0]} and waits for ${S.post}.</p>
+    ${v.raceStart && !v.pause ? `<button class="warn huge" data-act="pausebusy" data-id="${id}" style="font-size:20px;padding:18px">Pause clock · station busy</button>` : ''}
+    ${v.pause ? `<button class="warn huge" data-act="resume" data-id="${id}" style="font-size:20px;padding:18px">Resume clock</button>` : ''}
+    ${v.laneReq ? '<div class="mono muted" style="margin-top:8px">Lane switch asked. Waiting for the admin…</div>' : `<button class="ghost" style="margin-top:8px;width:100%" id="lanebtn" data-lanereq="${id}">Ask admin: switch to lane ${S.post[0] === 'A' ? 'B' : 'A'}</button>`}</div>`;
+}
+
+function render() {
+  renderBar(); renderAdmin();
+  document.body.classList.toggle('touring', tour.open);
+  if (!S.post) { picker(); tourReposition(); return; }
+  const t = now();
+  const on = onTeams()[0];
+  const focus = S.focusId && byId(S.focusId);
+  const done = S.doneId && byId(S.doneId);
+  const dueFree = dueTeams().find(() => !stationBusy());
+  const main = focus || done || on || dueFree || null;
+  if (app.dataset.shell !== 'simple:' + S.post) {
+    app.dataset.shell = 'simple:' + S.post;
+    app.innerHTML = `<div class="s-head" id="shead"><span class="display lime" style="font-size:34px">${S.post}</span><span class="display grow" style="font-size:16px">${esc(stationName(S.post))}</span>
+      <button class="sm ghost" id="chg">Change post</button></div><div id="smain"></div><div id="slist"></div>
+      <div class="s-foot"><button class="sm ghost" id="replay">Replay guide</button></div>`;
+    $('#chg').addEventListener('click', leavePost);
+    $('#replay').addEventListener('click', () => startTour(0));
+  }
+  const others = S.teams.filter((v) => v !== main && v.state === 'on');
+  const dueExtra = isRun(S.post) ? S.teams.filter((v) => v !== main && v.state === 'due') : [];
+  const waiting = !isRun(S.post) && stationBusy() ? dueTeams().filter((v) => v !== main) : [];
+  $('#smain').innerHTML = `${rotationHtml()}${shiftHtml()}${incomingHtml(main?.id)}` + (main ? bigCard(main) : `<div class="s-card idle"><div class="s-state">Waiting for a team</div>
+    <p class="mono muted" style="margin:8px 0 0">The next team for ${S.post} shows here by itself. If a team turns up that is not shown, ask the admin.</p></div>`) + waiting.map(waitCard).join('');
+  const queue = S.teams.filter((v) => v !== main && v.state === 'onway').sort((a, b) => a.eta - b.eta);
+  const recent = S.teams.filter((v) => v.state === 'done' && v !== main);
+  $('#slist').innerHTML = `${[...others, ...dueExtra].length ? `<div class="label" style="margin:18px 0 8px">Also on ${S.post} now</div>${[...others, ...dueExtra].map((v) => `
+    <div class="s-row on"><div class="grow"><b class="display">${esc(v.name)}</b><div class="mono lime" data-tid="${v.id}" data-k="seg"></div></div>
+    ${v.state === 'on' ? `<button class="danger" data-act="stop" data-id="${v.id}">Stop</button>` : `<button class="primary" data-act="start" data-id="${v.id}">Start</button>`}</div>`).join('')}` : ''}
+    <div class="label" style="margin:18px 0 8px" id="qlabel">Coming to ${S.post} · ${queue.length}</div>
+    ${queue.length ? queue.map((v) => `<div class="s-row" data-open="${v.id}"><div class="grow"><b class="display">${esc(v.name)}</b>
+      <div class="mono muted" style="font-size:11px">${v.pause ? 'paused · ' + esc(v.pause.reason) : 'from ' + v.from + ' · ~' + hhmm(v.eta)}</div></div>
+      <span class="pill ${v.eta - t < 30000 && !v.pause ? 'conf' : ''}">${v.eta - t < 30000 && !v.pause ? 'confirmed' : 'proposed'}</span></div>`).join('') : '<div class="empty">No other team on the way.</div>'}
+    ${recent.length ? `<div class="label" style="margin:18px 0 8px">Left ${S.post} recently</div>${recent.map((v) => `<div class="card done"><div class="row between"><span class="display" style="font-size:18px">${esc(v.name)}</span>${chipFor(v)}</div>
+      <div class="row between mono" style="margin-top:8px;font-size:13px"><span class="muted">Race</span><span data-tid="${v.id}" data-k="parent">${fmt(parentMs(v))}</span></div><div style="margin-top:8px">${strip(v)}</div></div>`).join('')}` : ''}
+    <div class="btns" style="margin-top:16px"><button class="ghost" id="issue">Report a problem at ${S.post}</button></div>`;
+  bind();
+  tick(); tourReposition();
+}
+function bind() {
+  $$('[data-act]', app).forEach((b) => b.addEventListener('click', () => {
+    const v = byId(b.dataset.id); if (!v) return; const k = b.dataset.act;
+    if (k === 'start') startTeam(v); else if (k === 'stop') stopTeam(v); else if (k === 'resume') { resumeTeam(v); render(); }
+    else if (k === 'pause') doPause(v); else if (k === 'penalty') doPenalty(v);
+    else if (k === 'pausebusy') { pauseTeam(v, 'Station busy'); toast(`${v.name} paused: station busy. Resume when ${S.post} frees.`); render(); }
+  }));
+  $$('[data-lanereq]', app).forEach((b) => b.addEventListener('click', () => doLaneReq(byId(b.dataset.lanereq))));
+  $$('[data-open]', app).forEach((b) => b.addEventListener('click', () => { S.focusId = b.dataset.open; S.doneId = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
+  $$('[data-next]', app).forEach((b) => b.addEventListener('click', nextTeam));
+  $$('[data-rotmove]', app).forEach((b) => b.addEventListener('click', rotationMove));
+  $$('[data-handover]', app).forEach((b) => b.addEventListener('click', handover));
+  $('#issue', app)?.addEventListener('click', doIssue);
+}
+function tick() {
+  $$('[data-tid]').forEach((el) => {
+    const v = byId(el.dataset.tid); if (!v) return;
+    el.textContent = fmt(el.dataset.k === 'parent' ? parentMs(v) : segMsOf(v));
+  });
+}
+function renderAdmin() {
+  const w = $('#adminwrap');
+  if (!S.post && !S.feed.length) { w.innerHTML = ''; return; }
+  const tierOf = (x) => x.tier;
+  w.innerHTML = `<div class="panel plain" id="adminfeed"><div class="label lime">What the admin sees</div>
+    <p class="muted mono" style="font-size:12px;margin:6px 0 0">Your taps show up on the admin's screen like this. Posts with nobody signed in turn red.</p>
+    <div class="pgrid">${POSTS.map((p) => `<div class="${S.uncovered.has(p) ? 'un' : ''} ${p === S.post ? 'me' : ''}">${p} ${S.uncovered.has(p) ? 'UNCOVERED' : p === S.post ? 'you' : '✓'}</div>`).join('')}</div>
+    ${S.feed.length ? S.feed.slice(0, 8).map((x) => `<div class="feed-row"><span class="tier ${tierOf(x)}">${x.tier}</span><span class="grow">${esc(x.text)}</span><span class="tm">${hhmm(x.at)}</span></div>`).join('') : '<div class="empty">Nothing yet. Start a team or report a problem.</div>'}</div>`;
+}
+
+// ---------- guided tour ----------
+const run_ = () => isRun(S.post);
+const mockRot = `<div class="v-alert changed"><div class="label amber">Rotation · round 1</div><div class="big" style="font-size:22px">Your new posting: A2</div><div class="mono" style="font-size:12px;margin:4px 0 8px">Riya takes over A1. Finish with Demo Wolves first.</div><button class="ghost big" disabled style="width:100%;padding:12px">Waiting for a clear post</button></div>`;
+const mockShift = `<div class="v-alert"><div class="label lime">Shift change</div><div class="big" style="font-size:22px">Riya is here to take over</div><div class="mono" style="font-size:12px;margin:4px 0 8px">Post is clear. Hand over now.</div><button class="warn big" disabled style="width:100%;padding:12px">End my shift (hand over)</button></div>`;
+const mockBusy = `<div class="s-card ready"><div class="s-state green">Waiting · A1 is busy</div><div class="mono amber" style="font-size:13px;margin:8px 0">A1 is busy with Demo Wolves. This team stays in lane A and waits.</div><button class="warn big" disabled style="width:100%;padding:12px">Pause clock · station busy</button><button class="ghost" disabled style="margin-top:8px;width:100%">Ask admin: switch to lane B</button></div>`;
+const mockUncov = `<div class="pgrid" style="margin:0"><div>A1 ✓</div><div>A2 ✓</div><div class="un">A3 UNCOVERED</div><div>A4 ✓</div></div>`;
+
+function ensureTeam(state) {
+  let v = S.teams.find((x) => x.tour);
+  if (!v) { v = mkTeam(60000); v.tour = true; S.teams = [v]; }
+  S.teams = S.teams.filter((x) => x.tour || x.state === 'onway');
+  if (v.pause) resumeTeam(v, true);
+  if (state === 'onway') { Object.assign(v, { state: 'onway', eta: now() + 60000, segStart: null, segMs: null, segPaused: 0 }); S.doneId = null; }
+  if (state === 'due') { if (v.state === 'onway') { alertMe('high'); } Object.assign(v, { state: 'due', dueAt: now(), segStart: null, segMs: null, segPaused: 0, hint: true }); S.doneId = null; }
+  if (state === 'on') { if (v.state !== 'on') { Object.assign(v, { state: 'on', segStart: now() - 12000, segPaused: 0, segMs: null, hint: false }); if (!v.raceStart) v.raceStart = now() - 12000; S.started = Math.max(S.started, 1); } S.doneId = null; }
+  if (state === 'done') { if (v.state !== 'done') { Object.assign(v, { state: 'done', segMs: v.segStart ? now() - v.segStart : 41000, doneAt: now() }); S.finished = Math.max(S.finished, 1); } S.doneId = v.id; }
+  S.focusId = null;
+}
+const STEPS = [
+  { center: true, title: 'Welcome to the GYROX volunteer demo', text: () => 'This is a practice copy of the volunteer app. The teams are made up, nothing you tap is saved or sent, and it cannot touch the real event. This quick guide shows how everything works. After it, tap anything you like.' },
+  { title: 'Pick your post', target: () => '.posts', noNext: true, enter() { S.post = ''; render(); }, text: () => 'A1–A4 and B1–B4 are the station posts (two lanes). R1–R4 are the 1 km runs, where you walk with the team. Tap a post to continue. You can come back and try the other kinds later.' },
+  { title: 'This is your post', target: () => '#shead', enter() { ensureTeam('onway'); render(); }, text: () => run_() ? `You are on ${S.post}, the 1 km run after station ${S.post[1]}. You walk out with each team from the MPH and bring them back. When you sign in, the admin sees your name at this post, so a shift change is easy.` : `You are on ${S.post}, ${stationName(S.post)}, lane ${S.post[0]}. When you sign in, the admin sees your name at this post, so a shift change is easy. “Change post” takes you back to the list.` },
+  { title: 'The next team shows up here', target: () => '#incoming', enter() { ensureTeam('onway'); render(); }, text: () => 'You never look teams up. The team coming to your post appears here by itself, with the time to expect them. “Proposed” can still change, “confirmed” is final. Your phone buzzes and beeps when a team is on its way and again when it is arriving. If the team is replaced you get a flashing “Changed” banner.' },
+  { title: run_() ? 'Start when the team leaves MPH' : 'Start on the signal', target: () => '#startbtn', enter() { ensureTeam('due'); render(); }, text: () => run_() ? 'The team is at the MPH door. Walk out with them and tap Start the moment they leave the MPH. This starts their run timer.' : 'The team is at your post. Tap Start when the signal is given. The big timer begins for this station.' },
+  { title: 'Timers', target: () => '.s-clock', enter() { ensureTeam('on'); render(); }, text: () => 'The big clock is this station' + (run_() ? '’s run' : '') + ' time. “Total time” under it is the team’s whole race clock. Both run by themselves, you never type a time.' },
+  { title: 'Penalty and Pause', target: () => '.s-extras', enter() { ensureTeam('on'); render(); }, text: () => '“+ Penalty” adds seconds with a reason (early tag, no arm band, and so on). “Pause” stops the clocks if the course is blocked or someone needs a medical check, then asks why. A paused team shows a big Resume button. Penalties and pauses go to the admin straight away.' },
+  { title: run_() ? 'Stop when they are back at MPH' : 'Stop when they finish', target: () => '#stopbtn', enter() { ensureTeam('on'); render(); }, text: () => run_() ? 'When the team is back at the MPH, tap Stop. The run time is recorded and the team moves on to the next station.' : 'When the team finishes the station, tap Stop. The time is recorded and the team moves on to the next post.' },
+  { title: 'Done, then the next team', target: () => '.s-card', enter() { ensureTeam('done'); render(); }, text: () => 'You see the time for your post. Tap “Next team” to clear it and get ready for the next one.' },
+  { title: 'Who is coming after', target: () => '#slist .s-row', enter() { ensureTeam('done'); if (S.teams.filter((v) => v.state === 'onway').length < 2) { const a = mkTeam(70000), b = mkTeam(150000); b.pause = { at: now(), reason: 'Delay at the previous post' }; S.teams.push(a, b); } S.doneId = null; render(); }, text: () => 'The queue shows every team heading to your post, with the expected time. A team that is paused earlier on the course is marked paused, so you know it will be late.' },
+  { title: 'Report a problem', target: () => '#issue', enter() { render(); }, text: () => 'Equipment broken, injury, or you need help? Tap this, pick what happened and send. The admin gets an alarm at once and you see when they have acknowledged it.' },
+  { title: 'What the admin sees', target: () => '#adminfeed', enter() { log('info', 'Example: this is how your taps appear to the admin'); render(); }, text: () => 'This box is only in the demo. It shows what the admin sees: your start, stop, pause, penalties and reports, and which posts have nobody signed in.' },
+  { center: true, title: 'If your station is busy', mock: mockBusy, text: () => 'If the next team arrives while your station is still in use, you will see this. “Pause clock” stops that team’s clock while it waits. “Ask admin” requests a lane switch. Only the admin can approve a switch, so just wait for the answer.' },
+  { center: true, title: 'Rotation: your new posting', mock: mockRot, text: () => 'During the event the admin rotates volunteers between posts. A banner like this appears with a buzz. The Move button unlocks only when your post has no team on it or on the way. Then tap Move now and you are at your new post.' },
+  { center: true, title: 'Shift change and handover', mock: mockShift, text: () => 'When another volunteer comes to take over, tap your name at the top, then “End my shift (hand over)”. They sign in on their own phone. Always hand over, never just walk away.' },
+  { center: true, title: 'A post left uncovered', mock: mockUncov, text: () => 'If a post has nobody signed in, the admin sees it in red and finds cover. That is why signing in and handing over matter. In this demo you will see it happen when you end your shift.' },
+  { center: true, title: 'You are ready', last: true, text: () => 'Teams will now keep arriving by themselves: one paused in the queue, a penalty from a referee, a busy station, a rotation, a shift change. If you wait, the demo taps for you. Replay this guide any time with “? Guide”.' },
+];
+
+function startTour(i = 0) {
+  tour = { open: true, i }; if (i === 0 && !S.post) { /* picker is fine */ }
+  go(i);
+}
+function endTour() {
+  tour.open = false; markSeen(); $('#tour').innerHTML = ''; document.body.classList.remove('touring');
+  S.spawnAt = now() + 6000; render();
+}
+function go(i) {
+  if (i < 0) i = 0;
+  if (i >= STEPS.length) { endTour(); return; }
+  // Steps after “pick a post” need a post.
+  if (i > 1 && !S.post) pickPost('A1');
+  tour.i = i; STEPS[i].enter?.(); render(); drawTour();
+}
+function drawTour() {
+  const st = STEPS[tour.i]; const host = $('#tour');
+  const tgt = st.target ? $(st.target()) : null;
+  const center = st.center || !tgt;
+  host.innerHTML = `<div class="blk ${center ? 'dim' : ''}" style="${st.noNext ? 'pointer-events:none' : ''}"></div>${center ? '' : '<div class="spot"></div>'}
+    <div class="tcard ${center ? 'center' : 'bottom'}"><div class="label lime">Guide · ${tour.i + 1} of ${STEPS.length}</div>
+      <h3 class="display" style="margin-top:6px;font-size:20px">${esc(st.title)}</h3><p>${esc(st.text())}</p>${st.mock ? `<div class="mock">${st.mock}</div>` : ''}
+      <div class="dots">${STEPS.map((_, k) => `<i class="${k <= tour.i ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="btns three" style="grid-template-columns:auto 1fr 1fr"><button class="ghost sm" data-t="skip">Skip</button>
+        <button data-t="back" ${tour.i === 0 ? 'disabled' : ''}>Back</button>
+        ${st.noNext ? '<button data-t="pickA1" class="ghost">Use A1</button>' : `<button class="primary" data-t="next">${st.last ? 'Start the demo' : tour.i === 0 ? 'Start guide' : 'Next'}</button>`}</div></div>`;
+  $('[data-t=skip]', host).onclick = endTour;
+  $('[data-t=back]', host).onclick = () => go(tour.i - 1);
+  $('[data-t=next]', host)?.addEventListener('click', () => go(tour.i + 1));
+  $('[data-t=pickA1]', host)?.addEventListener('click', () => pickPost('A1'));
+  if (tgt && !center) {
+    const y = tgt.getBoundingClientRect().top + window.scrollY - 90;
+    window.scrollTo({ top: Math.max(0, y) });
+    requestAnimationFrame(tourReposition);
+  }
+}
+function tourReposition() {
+  if (!tour.open) return;
+  const st = STEPS[tour.i]; const spot = $('#tour .spot'); if (!st?.target || !spot) return;
+  const tgt = $(st.target()); if (!tgt) return;
+  const r = tgt.getBoundingClientRect();
+  Object.assign(spot.style, { left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' });
+}
+window.addEventListener('resize', tourReposition);
+window.addEventListener('scroll', tourReposition, { passive: true });
+
+// ---------- go ----------
+renderBar(); render();
+setInterval(tick, 200);
+setInterval(director, 700);
+if (!seen()) setTimeout(() => startTour(0), 400);
+})();
+</script>
+</body>
+</html>
