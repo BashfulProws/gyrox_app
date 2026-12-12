@@ -1,6 +1,6 @@
 import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now,
-  POSTS, SEQS, seqForPost, fmt, segLabel, $, $$, esc, toast, errMsg, modal, brandBar, simBanner, beep, prompt2,
+  POSTS, SEQS, seqForPost, fmt, segLabel, $, $$, esc, toast, errMsg, modal, brandBar, simBanner, beep, prompt2, PENALTY_SEC,
 } from './core.js';
 import { laneOf, hhmm } from './sched.js';
 import { postPlan, closedPosts, onDuty } from './alloc.js';
@@ -35,7 +35,7 @@ async function boot() {
 }
 
 // ---------------------------------------------------------------------------
-// Station sign-in (shift handover). The admin sees who is at which post.
+// Station sign-in (handover). The admin sees who is at which post.
 // ---------------------------------------------------------------------------
 let presence = JSON.parse(localStorage.getItem('gyrox.presence') || 'null'); // { id, post, name }
 const savePresence = (p) => { presence = p; localStorage.setItem('gyrox.presence', JSON.stringify(p)); };
@@ -107,12 +107,12 @@ function renderBar() {
   $('#me').addEventListener('click', () => modal(`<h3 class="display">${esc(me.full_name || me.username)}</h3>
     <p class="label" style="margin:8px 0 16px">${esc(me.role)} · @${esc(me.username)}</p>
     <div class="stack">${me.role === 'admin' ? '<a class="btn primary" href="admin.html">Open admin panel</a>' : ''}
-    ${presence ? `<button id="handover" class="warn">End my shift at ${esc(presence.post)} (hand over)</button>` : post ? `<button id="signin" class="primary">Sign in at ${esc(post)}</button>` : ''}
+    ${presence ? `<button id="handover" class="warn">Sign out of ${esc(presence.post)} (someone takes over)</button>` : post ? `<button id="signin" class="primary">Sign in at ${esc(post)}</button>` : ''}
     <button id="mode">${mode === 'simple' ? 'Switch to advanced view' : 'Switch to simple view'}</button>
-    <button id="so" class="danger">Sign out</button><button data-close class="ghost">Close</button></div>`, {
+    <button id="so" class="danger">Log out of the app</button><button data-close class="ghost">Close</button></div>`, {
     onMount: (el, close) => {
       $('#so', el).addEventListener('click', async () => { await signOutPost(); signOut(); });
-      $('#handover', el)?.addEventListener('click', async () => { close(); await signOutPost(); setPost(''); toast('Shift ended. The next volunteer signs in here or on their own phone.'); });
+      $('#handover', el)?.addEventListener('click', async () => { close(); await signOutPost(); setPost(''); toast('Signed out of your post. The next volunteer signs in here or on their own phone.'); });
       $('#signin', el)?.addEventListener('click', async () => { close(); await ensureSignedIn(post); render(); });
       $('#mode', el).addEventListener('click', () => { close(); setMode(mode === 'simple' ? 'advanced' : 'simple'); });
     },
@@ -123,7 +123,7 @@ function postPicker() {
   app.dataset.shell = '';
   const row = (letter, title) => `<div class="label" style="margin:16px 0 8px">${title}</div><div class="posts">${[1, 2, 3, 4].map((n) => `<button data-post="${letter}${n}">${letter}${n}</button>`).join('')}</div>`;
   app.innerHTML = `<div class="panel"><div class="label lime">Sign in</div><h2 class="display" style="margin:6px 0 4px">Where has the admin posted you?</h2>
-    <p class="muted mono" style="font-size:13px">Pick the post the admin gave you. You stay on it all shift; only the admin can move you. A and B are the two lanes of each station. R1–R4 are the 1 km runs (shared route).</p>
+    <p class="muted mono" style="font-size:13px">Pick the post the admin gave you. You stay on it; only the admin can move you. A and B are the two lanes of each station. R1–R4 are the 1 km runs (shared route).</p>
     ${row('A', 'Lane A · stations 1–4')}${row('B', 'Lane B · stations 1–4')}${row('R', 'Runs · after each station')}
     <div class="label" style="margin-top:16px">${SEQS.filter((s) => !s.run).map((s) => `${s.n} ${esc(s.name)}`).join(' · ')}</div></div>`;
   $$('button[data-post]', app).forEach((b) => b.addEventListener('click', () => setPost(b.dataset.post)));
@@ -146,7 +146,7 @@ function followAdmin() {
     window.scrollTo({ top: 0 });
     return;
   }
-  // Signed out by the admin (or shift ended on another device): back to sign-in.
+  // Signed out by the admin (or signed out on another device): back to sign-in.
   savePresence(null);
   post = ''; localStorage.setItem('gyrox.post', ''); focusId = null; app.dataset.shell = '';
   toast(`You were signed out of ${was}. Sign in again at the post the admin gives you.`, true);
@@ -320,8 +320,7 @@ function askReason({ title, withSeconds = false }) {
     let done = false;
     modal(`<h3 class="display" style="margin-bottom:14px">${esc(title)}</h3>
       <form class="stack">
-        ${withSeconds ? `<label class="f"><span class="label">Seconds to add</span><input name="s" type="number" inputmode="decimal" step="0.1" min="0.1" required></label>
-          <div class="row">${[10, 15, 30, 60].map((s) => `<button type="button" class="sm" data-s="${s}">+${s}s</button>`).join('')}</div>` : ''}
+        ${withSeconds ? `<div class="display red" style="font-size:28px">+${PENALTY_SEC} seconds</div><div class="mono muted" style="font-size:12px">Every penalty is ${PENALTY_SEC} s. Pick the reason.</div>` : ''}
         <label class="f"><span class="label">Reason</span><input name="r" list="reasons" required autocomplete="off"></label>
         <div class="reasons">${(withSeconds ? PENALTY_REASONS.slice(0, 6) : ['Station busy', 'Course blocked', 'Equipment issue', 'Medical check']).map((r) => `<button type="button" class="sm ghost" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
         <datalist id="reasons">${(withSeconds ? PENALTY_REASONS : ['Station busy', 'Equipment issue', 'Medical check', 'Course blocked', 'Referee review', 'Weather']).map((r) => `<option value="${esc(r)}">`).join('')}</datalist>
@@ -331,8 +330,7 @@ function askReason({ title, withSeconds = false }) {
         const f = $('form', el);
         $$('[data-s]', el).forEach((b) => b.addEventListener('click', () => { f.s.value = b.dataset.s; }));
         $$('[data-r]', el).forEach((b) => b.addEventListener('click', () => { f.r.value = b.dataset.r; $$('[data-r]', el).forEach((x) => x.classList.toggle('sel', x === b)); }));
-        if (withSeconds) f.s.focus();
-        f.addEventListener('submit', (e) => { e.preventDefault(); done = true; resolve({ s: f.s?.value, r: f.r.value }); close(); });
+        f.addEventListener('submit', (e) => { e.preventDefault(); done = true; resolve({ s: withSeconds ? PENALTY_SEC : null, r: f.r.value }); close(); });
         $('[data-close]', el).addEventListener('click', () => { if (!done) resolve(null); });
       },
     });

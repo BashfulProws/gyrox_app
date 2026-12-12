@@ -1,6 +1,6 @@
 import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, rankViews,
-  SEQS, POSTS, seqForPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, simBanner,
+  SEQS, POSTS, seqForPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, simBanner, PENALTY_SEC,
 } from './core.js';
 import { renderRace, startLoop, extraTables } from './racecontrol.js';
 import { renderProjector } from './projector.js';
@@ -417,8 +417,8 @@ function refreshTeamModal(force = false) {
   });
   $('[data-addpen]', box).addEventListener('click', async () => {
     const r = await prompt2({ title: `Penalty for ${tm.name}`, fields: [
-      { name: 's', label: 'Seconds', type: 'number', step: '0.1', inputmode: 'decimal' }, { name: 'r', label: 'Reason' }] });
-    if (r) rpc('add_penalty', { p_code: tm.code, p_seconds: Number(r.s), p_reason: r.r, p_post: 'ADMIN' }, 'Penalty added');
+      { name: 'r', label: `Reason (every penalty is +${PENALTY_SEC} s)` }], submit: `Add +${PENALTY_SEC} s` });
+    if (r) rpc('add_penalty', { p_code: tm.code, p_seconds: PENALTY_SEC, p_reason: r.r, p_post: 'ADMIN' }, `+${PENALTY_SEC} s penalty added`);
   });
   $$('[data-delpen]', box).forEach((b) => b.addEventListener('click', async () => {
     const r = await prompt2({ title: 'Delete penalty', fields: [{ name: 'r', label: 'Why?' }], submit: 'Delete', danger: true });
