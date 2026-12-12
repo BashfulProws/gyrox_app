@@ -14,7 +14,7 @@ let audio = null;
 const seenDue = new Set();
 const releasing = new Set();
 
-export const extraTables = ['outbox', 'event_config'];
+export const extraTables = ['outbox', 'event_config', 'board_state'];
 
 const STATE = {
   expected: ['Expected', ''], late: ['Late', 'red'], warming: ['Warming up', 'amber'], ready: ['Ready', 'lime'],

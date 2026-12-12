@@ -151,3 +151,20 @@ language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('name', name, 'code', code) order by name), '[]'::jsonb) from public.teams;
 $$;
 grant execute on function public.team_names() to anon, authenticated;
+
+-- Projector video/music controls (admin Projector tab -> board page).
+create table if not exists public.board_state (
+  id         int primary key default 1 check (id = 1),
+  state      jsonb not null default '{}'::jsonb,
+  now        jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+insert into public.board_state (id) values (1) on conflict (id) do nothing;
+alter table public.board_state enable row level security;
+drop policy if exists staff_read on public.board_state;
+drop policy if exists admin_all on public.board_state;
+create policy staff_read on public.board_state for select to authenticated using (public.is_staff());
+create policy admin_all  on public.board_state for all to authenticated using (public.is_admin()) with check (public.is_admin());
+do $$ begin
+  alter publication supabase_realtime add table public.board_state;
+exception when duplicate_object then null; end $$;
