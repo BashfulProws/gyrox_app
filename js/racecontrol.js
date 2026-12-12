@@ -7,7 +7,20 @@ import { DEFAULT_CFG, cfgOf, calibrate, chooseLane, deskState, laneOf, plannedRe
 
 const MIN = 60000;
 let ctx = null;          // { store, me, render, openTeam }
-let rcDay = localStorage.getItem('gyrox.rc.day') || '1';
+let rcDay = '1';        // the concrete day this render works on ('1', '2', 'all' or '—' = no day yet)
+let tQuery = '';
+let tState = 'all';
+// One day choice for the whole admin page: 'today' | '1' | '2' | 'all' | 'none'.
+export const dayState = { get: () => localStorage.getItem('gyrox.live.day') || 'today', set: (d) => localStorage.setItem('gyrox.live.day', d) };
+export function dayBarHtml(cfg, t, opts = {}) {
+  const sel = dayState.get(); const td = todayDay(cfg, t);
+  const items = [['today', `Today${td ? ' · Day ' + td : ''}`], ['1', 'Day 1'], ['2', 'Day 2'], ...(opts.all ? [['all', 'All days']] : []), ...(opts.none ? [['none', 'No day yet']] : [])];
+  const cur = items.some(([k]) => k === sel) ? sel : 'today';
+  return `<div class="seg-ctl">${items.map(([k, l]) => `<button data-lday="${k}" class="${cur === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
+}
+export function bindDayBar(pane, render) { $$('[data-lday]', pane).forEach((b) => b.addEventListener('click', () => { dayState.set(b.dataset.lday); render(); })); }
+// The concrete day ('1' or '2') the live screens work on.
+export function liveDay(cfg, t) { const s = dayState.get(); return s === '1' || s === '2' ? s : (todayDay(cfg, t) || '1'); }
 let driver = localStorage.getItem('gyrox.rc.driver') !== '0'; // this screen runs auto-release + message timing
 let soundOn = false;
 let audio = null;
@@ -16,7 +29,7 @@ const releasing = new Set();
 
 export const extraTables = ['outbox', 'event_config', 'board_state'];
 
-const STATE = {
+export const STATE = {
   expected: ['Expected', ''], late: ['Late', 'red'], warming: ['Warming up', 'amber'], ready: ['Ready', 'lime'],
   released: ['Sent to start', 'cyan'], racing: ['Racing', 'lime'], finished: ['Finished', 'cyan'], noshow: ['No-show', 'red'], dq: ['DQ', 'red'],
 };
@@ -165,18 +178,22 @@ async function enableAlerts() {
 // ---------------------------------------------------------------------------
 // The tab
 // ---------------------------------------------------------------------------
-export function renderRace(pane, c) {
+export function renderRace(pane, c, mode = 'live') {
   ctx = { ...ctx, ...c };
   const { store } = ctx;
   const t = now();
   const cfg = cfgOf(store);
   const all = store.views(t);
   const seg = calibrate(all);
-  const views = rcDay === '—' ? all.filter((v) => v.team.day == null) : dayViews(store, rcDay, t);
+  const sel = dayState.get();
+  rcDay = mode === 'teams' && sel === 'none' ? '—' : mode === 'teams' && sel === 'all' ? 'all' : liveDay(cfg, t);
+  const byQueue = (a, b) => (a.team.day ?? 9) - (b.team.day ?? 9) || (ts(a.team.report_at) ?? 9e15) - (ts(b.team.report_at) ?? 9e15) || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || a.team.name.localeCompare(b.team.name);
+  const views = rcDay === '—' ? all.filter((v) => v.team.day == null).sort(byQueue) : rcDay === 'all' ? [...all].sort(byQueue) : dayViews(store, rcDay, t);
+  const concrete = rcDay === '1' || rcDay === '2';
   const st = (v) => deskState(v, t, cfg);
   const count = (s) => views.filter((v) => st(v) === s).length;
   const isToday = todayDay(cfg, t) === rcDay;
-  const nx = rcDay === '—' ? null : nextUp(views, t, cfg);
+  const nx = concrete ? nextUp(views, t, cfg) : null;
   const ch = chooseLane(all, t, cfg, seg);
   const released = views.filter((v) => st(v) === 'released');
   const unassigned = all.filter((v) => v.team.day == null).length;
@@ -185,7 +202,7 @@ export function renderRace(pane, c) {
   let drift = 0;
   const order = views.filter((v) => !v.team.no_show && !v.dq);
   const nextIdx = order.findIndex((v) => ['expected', 'late', 'warming', 'ready'].includes(st(v)));
-  if (isToday && nextIdx >= 0 && dayStart(cfg, rcDay)) {
+  if (isToday && concrete && nextIdx >= 0 && dayStart(cfg, rcDay)) {
     const eta = ch.ok ? t : (ch.eta ?? t);
     drift = Math.round((eta - plannedStart(cfg, rcDay, nextIdx)) / MIN);
   }
@@ -227,7 +244,10 @@ export function renderRace(pane, c) {
       </details>
     </div>`;
 
-  const nextHtml = rcDay === '—' ? '' : `
+  const atDesk = views.filter((v) => ['warming', 'ready'].includes(st(v)));
+  const nextArr = views.filter((v) => ['expected', 'late'].includes(st(v)))[0];
+  const deskHtml = `<div class="mono" style="font-size:13px;margin-top:10px">At the desk: ${atDesk.length ? atDesk.map((v) => `<b>${esc(v.team.name)}</b> <span class="${st(v) === 'ready' ? 'lime' : 'amber'}">${st(v) === 'ready' ? 'ready' : 'ready ' + hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>`).join(' · ') : '<span class="muted">nobody</span>'}${nextArr ? ` · Next to arrive: <b>${esc(nextArr.team.name)}</b>${nextArr.team.report_at ? ' ' + hhmm(ts(nextArr.team.report_at)) : ''}` : ''} · <a href="desk.html" target="_blank">Registration desk ↗</a></div>`;
+  const nextHtml = !concrete ? '' : `
     <div class="panel" style="border-top-color:${nx && ch.ok ? 'var(--lime)' : 'var(--line)'}">
       <div class="row between">
         <div><div class="label">Next start${cfg.auto_release ? ' · auto-release on' : ''}</div>
@@ -241,28 +261,38 @@ export function renderRace(pane, c) {
           <button class="sm ghost" data-relforce="${nx.team.id}">Send anyway…</button>` : ''}</div>
       </div>
       ${released.length ? `<div class="mono" style="margin-top:10px;font-size:13px">Sent to start, not started yet: ${released.map((v) => `<b>${esc(v.team.name)}</b> → ${v.team.lane}1 <span class="${t - ts(v.team.called_at) > 3 * MIN ? 'red' : 'muted'}" data-ago="${v.team.called_at}"></span> <button class="sm ghost" data-unrel="${v.team.id}">Undo</button>`).join(' · ')}</div>` : ''}
+      ${deskHtml}
       ${isToday && drift >= 10 ? `<div class="row between" style="margin-top:10px;padding:8px;border:1px solid var(--amber);border-radius:8px">
         <span class="amber mono">Running about ${drift} min behind the plan.</span><button class="sm" data-push="${drift}">Push later report times by ${drift} min + tell the group</button></div>` : ''}
     </div>`;
 
-  const rows = views.map((v, i) => {
+  const OUT = ['noshow', 'dq'];
+  const fview = views.filter((v) => {
+    const q = tQuery.trim().toLowerCase();
+    if (q && !(v.team.name.toLowerCase().includes(q) || (v.team.members || '').toLowerCase().includes(q))) return false;
+    const sx = st(v);
+    return tState === 'all' || sx === tState || (tState === 'out' && OUT.includes(sx));
+  });
+  const rows = fview.map((v) => {
     const s = st(v);
     const [lbl, col] = STATE[s];
     const lane = laneOf(v);
-    return `<tr data-row="${v.team.id}">
+    return `<tr class="click" data-row="${v.team.id}" data-open="${v.team.id}">
       <td class="mono">${v.team.queue_no ?? ''}</td>
       <td><b>${esc(v.team.name)}</b><div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
+      <td>${v.team.day ?? '—'}</td>
       <td class="mono">${v.team.report_at ? hhmm(ts(v.team.report_at)) : '—'}</td>
       <td class="mono">${v.team.arrived_at ? `<span class="lime">✓</span> <span class="muted" style="font-size:11px">${hhmm(ts(v.team.arrived_at))}</span> ${lateTag(v.team)}` : '<span class="muted">—</span>'}</td>
-      <td><span class="chip ${col}">${lbl}${lane && ['released', 'racing'].includes(s) ? ' · ' + lane : ''}</span>
-        ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
-        ${s === 'racing' ? `<span class="mono lime" data-tid="${v.team.id}" data-k="parent"></span>` : ''}</td>
-      <td class="num" style="white-space:nowrap">
-        ${rcDay === '—' ? `<button class="sm" data-setday="${v.team.id}" data-d="1">Day 1</button><button class="sm" data-setday="${v.team.id}" data-d="2">Day 2</button>` : ''}
-        <button class="sm ghost" data-edit="${v.team.id}">…</button></td></tr>`;
+      <td><span class="chip ${col}">${lbl}${lane && ['released', 'racing'].includes(s) ? ' · ' + lane : ''}</span>${v.openPause ? ' <span class="chip amber">Paused</span>' : ''}
+        ${v.current ? `<span class="mono muted" style="font-size:11px">${esc(v.current.post)}</span>` : ''}
+        ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}</td>
+      <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
+      <td class="num red">${v.penaltySec ? '+' + v.penaltySec + 's' : ''}</td>
+      <td class="num lime" data-tid="${v.team.id}" data-k="total"></td>
+      ${rcDay === '—' ? `<td class="num" style="white-space:nowrap"><button class="sm" data-setday="${v.team.id}" data-d="1">Day 1</button> <button class="sm" data-setday="${v.team.id}" data-d="2">Day 2</button></td>` : ''}</tr>`;
   }).join('');
 
-  const settings = `<details style="margin-top:8px"><summary class="label" style="cursor:pointer">Timing settings</summary>
+  const settings = `<div style="margin-top:8px">
     <form id="cfgf" class="row" style="margin-top:10px;align-items:flex-end" data-keep>
       ${[['d1', 'Day 1 date', cfg.day_dates?.[1], 'date'], ['d2', 'Day 2 date', cfg.day_dates?.[2], 'date'], ['start_time', 'First report', cfg.start_time, 'time'],
         ['pair_every_min', 'Pair every (min)', cfg.pair_every_min], ['first_start_after_min', 'First start after (min)', cfg.first_start_after_min],
@@ -271,27 +301,36 @@ export function renderRace(pane, c) {
         .map(([k, l, val, type]) => `<label class="f" style="width:150px"><span class="label">${l}</span><input name="${k}" type="${type || 'number'}" value="${esc(val ?? '')}"></label>`).join('')}
       ${[['auto_release', 'Auto-release'], ['auto_msgs', 'Timed messages'], ['msg_release', 'Message on release']].map(([k, l]) => `<label class="row" style="gap:6px"><input type="checkbox" name="${k}" ${cfg[k] ? 'checked' : ''}> ${l}</label>`).join('')}
       <button class="primary">Save settings</button></form>
-    <label class="row" style="gap:6px;margin-top:8px"><input type="checkbox" id="driver" ${driver ? 'checked' : ''}> This screen runs auto-release and message timing (leave on for the desk PC only)</label></details>`;
+    <label class="row" style="gap:6px;margin-top:8px"><input type="checkbox" id="driver" ${driver ? 'checked' : ''}> This screen runs auto-release and message timing (leave on for the desk PC only)</label></div>`;
 
-  pane.innerHTML = `
-    <div class="row between" style="margin-bottom:14px">
-      <div class="seg-ctl">${['1', '2'].map((d) => `<button data-rcday="${d}" class="${rcDay === d ? 'active' : ''}">Day ${d}${todayDay(cfg, t) === d ? ' · today' : ''}</button>`).join('')}
-        <button data-rcday="—" class="${rcDay === '—' ? 'active' : ''}">No day yet (${unassigned})</button></div>
-      <div class="row mono" style="font-size:13px">${['expected', 'late', 'warming', 'ready', 'released', 'racing', 'finished'].map((s) => `<span class="chip ${STATE[s][1]}">${count(s)} ${STATE[s][0].toLowerCase()}</span>`).join('')}</div>
+  const nNone = all.filter((v) => v.team.day == null).length;
+  const FILTERS = [['all', 'All'], ['expected', 'Expected'], ['late', 'Late'], ['warming', 'Warming up'], ['ready', 'Ready'], ['released', 'Sent to start'], ['racing', 'Racing'], ['finished', 'Finished'], ['out', 'No-show / DQ']];
+  const fcount = (k) => (k === 'all' ? views.length : views.filter((v) => (k === 'out' ? OUT.includes(st(v)) : st(v) === k)).length);
+  const teamsHtml = `
+    <div class="row between" style="margin-bottom:10px">${dayBarHtml(cfg, t, { all: true, none: true })}
+      <span class="label">${store.teams.size} teams in total${nNone ? ` · ${nNone} without a day` : ''}</span></div>
+    <div class="row between" style="margin-bottom:10px">
+      <input id="tq" placeholder="Search team or member name" value="${esc(tQuery)}" style="max-width:320px" data-keep>
+      <div class="seg-ctl" style="max-width:100%;overflow-x:auto">${FILTERS.map(([k, l]) => `<button data-tstate="${k}" class="${tState === k ? 'active' : ''}">${l} ${fcount(k)}</button>`).join('')}</div>
     </div>
-    ${outboxHtml}
-    ${nextHtml}
-    <div class="panel plain scroll-x">
-      <div class="row between"><h3 class="display">Teams · ${rcDay === '—' ? 'without a day' : 'Day ' + rcDay}</h3>
-        ${rcDay !== '—' ? `<button class="sm" id="plan">Plan report times (pairs every ${cfg.pair_every_min} min from ${esc(cfg.start_time)})</button>` : ''}</div>
-      <p class="muted mono" style="font-size:12px">Arrivals are ticked on the <a href="desk.html" target="_blank">Registration desk page ↗</a> (any volunteer login). Teams turn Ready after ${cfg.warmup_min} min of warm-up; Race control sends them to the lane that is clear all the way round. Lane is fixed for the whole race.</p>
-      <table style="margin-top:8px"><thead><tr><th>Q#</th><th>Team</th><th>Report</th><th>Arrived</th><th>Status</th><th></th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="6" class="empty">No teams here. Set a day for teams in the “No day yet” list or in Teams.</td></tr>'}</tbody></table>
-      ${settings}
-    </div>`;
+    <div class="panel plain scroll-x"><table>
+      <thead><tr><th>Q#</th><th>Team</th><th>Day</th><th>Report</th><th>Arrived</th><th>Where</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th>${rcDay === '—' ? '<th>Set day</th>' : ''}</tr></thead>
+      <tbody>${rows || `<tr><td colspan="10" class="empty">No teams match.</td></tr>`}</tbody></table>
+      <p class="muted mono" style="font-size:12px">Tap a team to see and fix every time, pause and penalty, or to disqualify. Arrivals are ticked on the <a href="desk.html" target="_blank">registration desk page ↗</a>.</p></div>`;
+
+  const setupHtml = `
+    <div class="panel"><h3 class="display">Report times</h3>
+      <p class="muted mono" style="font-size:12px">Sets each team's report time by Queue #: pairs every ${cfg.pair_every_min} min from ${esc(cfg.start_time)}. Overwrites existing report times for that day.</p>
+      <div class="row"><button data-plan="1">Plan Day 1 report times</button><button data-plan="2">Plan Day 2 report times</button></div></div>
+    <div class="panel plain"><h3 class="display">Timing and messages</h3>${settings}</div>`;
+
+  pane.innerHTML = mode === 'teams' ? teamsHtml : mode === 'setup' ? setupHtml : `${outboxHtml}${nextHtml}`;
 
   const store_ = store;
-  $$('[data-rcday]', pane).forEach((b) => b.addEventListener('click', () => { rcDay = b.dataset.rcday; localStorage.setItem('gyrox.rc.day', rcDay); ctx.render(); }));
+  bindDayBar(pane, () => ctx.render());
+  $$('[data-tstate]', pane).forEach((b) => b.addEventListener('click', () => { tState = b.dataset.tstate; ctx.render(); }));
+  $('#tq', pane)?.addEventListener('input', (e) => { tQuery = e.target.value; clearTimeout(renderRace.t); renderRace.t = setTimeout(() => { ctx.render(); const f = $('#tq'); f?.focus(); f?.setSelectionRange(99, 99); }, 250); });
+  $$('[data-open]', pane).forEach((r) => r.addEventListener('click', () => ctx.openTeam(r.dataset.open)));
   $('#alerts', pane)?.addEventListener('click', enableAlerts);
   $$('[data-send]', pane).forEach((b) => b.addEventListener('click', async () => {
     const card = b.closest('[data-msg]');
@@ -324,9 +363,8 @@ export function renderRace(pane, c) {
     if (r) release(v, r.lane);
   }));
   $$('[data-unrel]', pane).forEach((b) => b.addEventListener('click', () => upd('teams', { called_at: null, lane: null }, { id: b.dataset.unrel }, 'Undone')));
-  $$('[data-setday]', pane).forEach((b) => b.addEventListener('click', () => upd('teams', { day: +b.dataset.d }, { id: b.dataset.setday }, `Moved to Day ${b.dataset.d}`)));
-  $$('[data-edit]', pane).forEach((b) => b.addEventListener('click', () => ctx.openTeam(b.dataset.edit)));
-  $('#plan', pane)?.addEventListener('click', () => planDay(views, cfg));
+  $$('[data-setday]', pane).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); upd('teams', { day: +b.dataset.d }, { id: b.dataset.setday }, `Moved to Day ${b.dataset.d}`); }));
+  $$('[data-plan]', pane).forEach((b) => b.addEventListener('click', () => planDay(b.dataset.plan)));
   $$('[data-push]', pane).forEach((b) => b.addEventListener('click', () => pushLater(views, +b.dataset.push, cfg)));
   $('#driver', pane)?.addEventListener('change', (e) => { driver = e.target.checked; localStorage.setItem('gyrox.rc.driver', driver ? '1' : '0'); });
   $('#cfgf', pane)?.addEventListener('submit', async (e) => {
@@ -342,14 +380,15 @@ export function renderRace(pane, c) {
   });
 }
 
-async function planDay(views, cfg) {
-  const list = views.filter((v) => !v.raceStart && !v.dq && !v.team.no_show)
+async function planDay(day) {
+  const cfg = cfgOf(ctx.store);
+  const list = dayViews(ctx.store, day, now()).filter((v) => !v.raceStart && !v.dq && !v.team.no_show)
     .sort((a, b) => (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || a.team.name.localeCompare(b.team.name));
-  if (!list.length) return toast('No teams on this day yet', true);
-  const last = plannedReport(cfg, rcDay, list.length - 1);
-  if (!confirm(`Set report times for ${list.length} teams by Queue #: pairs every ${cfg.pair_every_min} min from ${cfg.start_time}, last pair ${hhmm(last)}. This overwrites existing report times. Continue?`)) return;
+  if (!list.length) return toast(`No teams on Day ${day} yet`, true);
+  const last = plannedReport(cfg, day, list.length - 1);
+  if (!confirm(`Set report times for ${list.length} Day ${day} teams by Queue #: pairs every ${cfg.pair_every_min} min from ${cfg.start_time}, last pair ${hhmm(last)}. This overwrites existing report times. Continue?`)) return;
   for (let i = 0; i < list.length; i++) {
-    const { error } = await sb.from('teams').update({ report_at: iso(plannedReport(cfg, rcDay, i)) }).eq('id', list[i].team.id);
+    const { error } = await sb.from('teams').update({ report_at: iso(plannedReport(cfg, day, i)) }).eq('id', list[i].team.id);
     if (error) return toast(errMsg(error), true);
   }
   toast(`Report times set · last pair ${hhmm(last)}`);

@@ -6,7 +6,7 @@ A mobile web app (installable PWA) on **GitHub Pages**, with **Supabase** for lo
 | Page | Who | What |
 |---|---|---|
 | `volunteer.html` | Volunteers (login) | Sign in, then straight to the account's fixed station (A1–A4, B1–B4, runs R1–R4 for lane A and BR1–BR4 for lane B). One screen: station, big timer, Start, Stop, Penalties (coming later). The team at the post is picked automatically. Sign out ends the login. |
-| `admin.html` | Health Club admins (login) | **Control centre**, **Alerts**, **Race control**, **Volunteers** (one table: username, station, On/Off duty, Sign out), teams, leaderboard, projector, audit log, **Beta reset** |
+| `admin.html` | Health Club admins (login) | six tabs: **Live** (counts, next start, messages, all 16 stations), **Teams**, **Results**, **Volunteers** (one table: username, station, On/Off duty, Sign out), **Projector**, **Setup** (add teams and schedule, timing, backup and beta reset, alert history, audit log) |
 | `board.html` | Projector (admin login) | One live leaderboard for all teams of both days (no categories) + teams on course |
 | `team.html` | Teams (no login) | Pick your team name, see own splits live |
 
@@ -26,7 +26,7 @@ Setup: see **[SETUP.md](SETUP.md)**.
 ## Race control (event days)
 
 - **Lanes are fixed.** A team races A1 → R1 → A2 → … → A4 → R4, or the same in lane B. The lane is set when the desk sends the team to the start (or at its first start) and the database refuses any other lane.
-- **Arrival desk.** Admin → Race control → Day. Tick *Arrived* when a team reaches the MPH desk. It turns *Ready* after the warm-up (15 min, or *Ready now*).
+- **Arrival desk.** Arrivals are ticked on the registration desk page (`desk.html`); the Live tab shows who is at the desk and sends the next ready team to its lane. Tick *Arrived* when a team reaches the MPH desk. It turns *Ready* after the warm-up (15 min, or *Ready now*).
 - **Smart release.** For each lane the app predicts when every team in that lane will reach S2, S3 and S4 (learning each team's pace and the day's real segment times as results come in). It sends the next Ready team to the lane that is clear all the way round and idle longest, keeping at least 90 s between starts. With *Auto-release* on, the desk PC does this by itself; the team page turns green ("GO to A1 now") and A1/B1 volunteers see the team as Up next. In the planning model this gave 0 station waits and a start about every 8 min.
 - **If a team still meets a busy station,** the volunteer taps *Pause clock · station busy* and *Resume* when it frees. Paused time is not counted.
 - **Plan report times** sets pairs every 16 min from 6:00 PM by Queue #. If the day runs late, a banner offers to push later report times and tell the group.
@@ -37,10 +37,10 @@ Setup: see **[SETUP.md](SETUP.md)**.
 
 | Tier | What | Behaviour |
 |---|---|---|
-| Critical | Penalty, unexpected pause, DQ, problem reported at a post, lane-switch request, post closed, team due at a closed post, team expected at a post with no volunteer, run overdue | Red banner on every admin tab, repeating alarm until acknowledged |
+| Critical | Penalty, unexpected pause, DQ, problem reported at a post, lane-switch request, post closed, team due at a closed post, team expected at a post with no volunteer, run overdue | Red banner on every admin tab (history: Setup → Alert history), repeating alarm until acknowledged |
 | High | Team not arrived (+5 min), team 10+ min late (re-plan options), queue building, "station busy" pause, volunteer sign-out or admin move leaving a post empty, volunteer phone not responding, lane switched, no-show | Amber banner + beep, stays until dismissed |
-| Normal | Check-in (with minutes early/late), sent to start, race start, moves to next station, resume, finish, handover, volunteer moved by admin (post still covered), re-plan confirmed | Alerts tab + counter |
-| Info | Station/run done (post free), volunteer signs in, undo, penalty removed | Alerts tab (Everything) |
+| Normal | Check-in (with minutes early/late), sent to start, race start, moves to next station, resume, finish, handover, volunteer moved by admin (post still covered), re-plan confirmed | Setup → Alert history + counter |
+| Info | Station/run done (post free), volunteer signs in, undo, penalty removed | Setup → Alert history (Everything) |
 
 Database triggers write most of them (nothing is missed while the admin screen is closed); the desk PC screen adds the time-based ones (late teams, queues, uncovered posts, overdue runs). Database add-on: `supabase/final.sql` (safe to re-run).
 
@@ -54,7 +54,7 @@ Sign-out is enforced by the database, not just the page. Every staff check (`is_
 
 ## Backup
 
-Admin → *Backup & reset*: **Backup now (Excel)** downloads one .xlsx with tabs Runs (one row per run, with its own run ID), Results, Penalties, Pauses, Teams, Volunteers, Info. It opens offline. Optionally set a Google Sheet address (Apps Script, see `tools/backup-sheet/Code.gs`); while the admin page is open on that PC it sends the same tabs every 3 minutes. The address is kept only in that browser, never in the repo or database. It is a copy, not a live fallback, and needs internet. `paper-fallback.html` is a printable A4 sheet for volunteers if everything is down.
+Admin → top bar *Backup now*, or Setup → *Backup and reset*: **Backup now (Excel)** downloads one .xlsx with tabs Runs (one row per run, with its own run ID), Results, Penalties, Pauses, Teams, Volunteers, Info. It opens offline. Optionally set a Google Sheet address (Apps Script, see `tools/backup-sheet/Code.gs`); while the admin page is open on that PC it sends the same tabs every 3 minutes. The address is kept only in that browser, never in the repo or database. It is a copy, not a live fallback, and needs internet. `paper-fallback.html` is a printable A4 sheet for volunteers if everything is down.
 
 ## Schedule import
 

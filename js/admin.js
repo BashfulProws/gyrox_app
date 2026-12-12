@@ -7,13 +7,17 @@ import { renderProjector } from './projector.js';
 import { renderControl } from './control.js';
 import { startNotify, alertBarHtml, bindAlertBar, renderAlerts } from './notify.js';
 import { cfgOf } from './sched.js';
-import { startAutoPush } from './backup.js';
+import { startAutoPush, backupNow } from './backup.js';
 
 const app = $('#app');
 const bar = $('#bar');
 let me = null;
 let store = null;
-let tab = localStorage.getItem('gyrox.admin.tab') || 'control';
+// Old tab names from earlier versions map onto the new layout.
+const OLD_TABS = { control: 'live', race: 'live', alerts: 'setup', settings: 'setup', audit: 'setup', queue: 'live' };
+let tab = localStorage.getItem('gyrox.admin.tab') || 'live';
+if (OLD_TABS[tab]) tab = OLD_TABS[tab];
+let sub = localStorage.getItem('gyrox.admin.sub') || 'teams';   // Setup tab section
 let day = localStorage.getItem('gyrox.admin.day') || '1';
 let teamFilter = '';
 let openTeamId = null;
@@ -45,14 +49,17 @@ function renderBar() {
   bar.innerHTML = brandBar(`<span class="conn ${store?.connected ? 'ok' : ''}" title="Live connection"></span>
     <span class="chip lime">Admin</span>
     <a class="chip" href="desk.html" target="_blank">Registration desk ↗</a>
-    <a class="chip" href="volunteer.html">Volunteer app</a>
     <a class="chip" href="board.html" target="_blank">Projector ↗</a>
+    <button class="chip" id="bk" style="padding:6px 10px" title="Download every race record as one Excel file">Backup now</button>
     <button class="chip" id="so" style="padding:6px 10px">${esc(me.full_name || me.username)} · Sign out</button>`);
   $('#so').onclick = signOut;
+  $('#bk').onclick = () => toast(`Saved ${backupNow(store)} to your downloads`);
 }
 
-// Live work first; setup and testing last. (The old Course tab duplicated the station map in Control centre.)
-const TABS = [['control', 'Control centre'], ['alerts', 'Alerts'], ['race', 'Race control'], ['staff', 'Volunteers'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['proj', 'Projector'], ['audit', 'Audit log'], ['settings', 'Backup & reset']];
+// Six tabs. Live = what is happening now. Teams = every team. Results = ranking and full timings.
+// Volunteers = sign-out. Projector = screen and music. Setup = everything done before or after the event.
+const TABS = [['live', 'Live'], ['teams', 'Teams'], ['results', 'Results'], ['staff', 'Volunteers'], ['proj', 'Projector'], ['setup', 'Setup']];
+const SUBS = [['teams', 'Add teams and schedule'], ['timing', 'Timing and messages'], ['backup', 'Backup and reset'], ['alerts', 'Alert history'], ['audit', 'Audit log']];
 
 // Live updates re-draw the page every few seconds. Carry over anything the admin has typed or
 // picked but not saved yet (e.g. the Category dropdown in "Register a team"), so it is not reset.
@@ -92,13 +99,14 @@ function render() {
     return;
   }
   const kept = keepDrafts();
-  if (!TABS.some(([k]) => k === tab)) tab = 'control';
+  if (!TABS.some(([k]) => k === tab)) tab = 'live';
   const openCrit = [...(store.events?.values() || [])].filter((e) => e.tier === 'critical' && !e.ack_at).length;
-  app.innerHTML = `${alertBarHtml(store)}<nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${l}${k === 'alerts' && openCrit ? ` <span class="chip red">${openCrit}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
+  app.innerHTML = `${alertBarHtml(store)}<nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${l}${k === 'live' && openCrit ? ` <span class="chip red">${openCrit}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
   if ($('#alertbar')) bindAlertBar($('#alertbar'));
   $$('[data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; localStorage.setItem('gyrox.admin.tab', tab); render(); }));
   const pane = $('#pane');
-  ({ control: (p) => renderControl(p, { store, me, render, openTeam }), alerts: renderAlerts, race: (p) => renderRace(p, { store, me, render, openTeam }), queue: renderQueue, teams: renderTeams, results: renderResults, proj: (p) => renderProjector(p, { store }), staff: renderStaff, audit: renderAudit, settings: (p) => renderControl(p, { store, me, render, openTeam }, 'settings') })[tab](pane);
+  ({ live: renderLive, teams: (p) => renderTeams(p), results: renderResults, staff: renderStaff, proj: (p) => renderProjector(p, { store }), setup: renderSetup })[tab](pane);
+  $$('[data-goto]', pane).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); tab = a.dataset.goto; localStorage.setItem('gyrox.admin.tab', tab); render(); }));
   kept();
   refreshTeamModal();
   tick();
@@ -145,42 +153,14 @@ const teamTag = (v) => `<span class="display" style="font-size:16px">${esc(v.tea
 const pauseTag = (v) => (v.openPause ? ' <span class="chip amber pulse">Paused</span>' : '');
 
 // ---------------------------------------------------------------------------
-// QUEUE: who is on which lane/station, who is waiting, who to call next.
+// LIVE: counts and what needs you, next start + messages, then every station.
 // ---------------------------------------------------------------------------
-function renderQueue(pane) {
-  const t = now();
-  const views = store.views(t).filter((v) => String(v.team.day) === day);
-  const onCourse = views.filter((v) => (v.status === 'on' || v.status === 'transition') && !v.dq);
-  const waiting = views.filter((v) => v.status === 'waiting' && !v.dq)
-    .sort((a, b) => (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || new Date(a.team.created_at) - new Date(b.team.created_at));
-  const finished = views.filter((v) => v.status === 'finished');
-  const laneOcc = (p) => onCourse.find((v) => v.current?.post === p);
-
-  const rows = SEQS.map((s) => {
-    const occ = s.run ? onCourse.filter((v) => v.current?.seq === s.seq) : s.posts.map((p) => [p, laneOcc(p)]);
-    const queued = onCourse.filter((v) => v.status === 'transition' && v.nextSeq === s.seq);
-    const jam = !s.run && queued.length && s.posts.every((p) => laneOcc(p));
-    return `<tr>
-      <td style="width:150px"><div class="display" style="font-size:20px">${s.short}</div><div class="label">${esc(s.name)}</div></td>
-      <td>${s.run
-        ? (occ.length ? occ.map((v) => `<div class="row" style="margin:3px 0">${teamTag(v)}${pauseTag(v)} <span class="mono lime" data-tid="${v.team.id}" data-k="seg"></span></div>`).join('') : '<span class="muted">—</span>')
-        : occ.map(([p, v]) => `<div class="row" style="margin:3px 0"><span class="chip ${v ? 'lime' : ''}">${p}</span>
-            ${v ? `${teamTag(v)}${pauseTag(v)} <span class="mono lime" data-tid="${v.team.id}" data-k="seg"></span>` : '<span class="mono muted">FREE</span>'}</div>`).join('')}</td>
-      <td>${queued.length ? queued.map((v) => `<div class="row" style="margin:3px 0">${teamTag(v)}${pauseTag(v)} <span class="mono ${jam ? 'red' : 'muted'}">waiting <span data-tid="${v.team.id}" data-k="trans"></span></span></div>`).join('') : '<span class="muted">—</span>'}
-        ${jam ? '<div class="label red" style="margin-top:4px">Both lanes busy</div>' : ''}</td>
-    </tr>`;
-  }).join('');
-
-  pane.innerHTML = `
-    <div class="row between" style="margin-bottom:14px">
-      <div class="seg-ctl">${['1', '2'].map((d) => `<button data-day="${d}" class="${day === d ? 'active' : ''}">Day ${d}</button>`).join('')}</div>
-      <div class="row mono" style="font-size:13px"><span class="chip lime">${onCourse.length} on course</span><span class="chip">${waiting.length} waiting</span><span class="chip cyan">${finished.length} finished</span></div>
-    </div>
-    <div class="panel plain scroll-x"><table>
-      <thead><tr><th>Segment</th><th>On it now (segment time)</th><th>Waiting to start it (transition time)</th></tr></thead>
-      <tbody>${rows}</tbody></table></div>
-    <p class="muted mono" style="font-size:12px">Arrivals, release to the start and messages are in Race control.</p>`;
-  $$('[data-day]', pane).forEach((b) => b.addEventListener('click', () => { day = b.dataset.day; localStorage.setItem('gyrox.admin.day', day); render(); }));
+function renderLive(pane) {
+  pane.innerHTML = '<div id="l-top"></div><div id="l-race"></div><div id="l-posts"></div>';
+  const c = { store, me, render, openTeam };
+  renderControl($('#l-top', pane), c, 'top');
+  renderRace($('#l-race', pane), c, 'live');
+  renderControl($('#l-posts', pane), c, 'stations');
 }
 
 // ---------------------------------------------------------------------------
@@ -196,10 +176,13 @@ function statusText(v) {
 }
 
 function renderTeams(pane) {
-  const views = store.views().filter((v) => {
-    const f = teamFilter.trim().toLowerCase();
-    return !f || v.team.name.toLowerCase().includes(f) || v.team.members.toLowerCase().includes(f);
-  }).sort((a, b) => (a.team.day ?? 9) - (b.team.day ?? 9) || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || a.team.name.localeCompare(b.team.name));
+  renderRace(pane, { store, me, render, openTeam }, 'teams');
+  pane.insertAdjacentHTML('beforeend', '<div class="row" style="margin-top:10px"><button class="sm" id="csv">Export all teams (CSV)</button></div>');
+  $('#csv').addEventListener('click', () => exportCsv(store.views()));
+}
+
+// Setup > Add teams and schedule: register, bulk add, import the schedule.
+function renderAddTeams(pane) {
   pane.innerHTML = `
     <div class="panel" data-keep>
       <h3 class="display">Register a team</h3>
@@ -215,23 +198,10 @@ function renderTeams(pane) {
         <textarea id="bulk" rows="5" placeholder="Iron Lungs, 1, 1, Asha; Rohan"></textarea>
         <button id="bulkgo" style="margin-top:8px">Add all</button></details>
       <details style="margin-top:12px" open><summary class="label" style="cursor:pointer">Import the schedule (day + report time for existing teams)</summary>
-        <p class="muted mono" style="font-size:12px">Paste from the sheet, one team per line: <b>team name, day (1 or 2), report time (e.g. 18:30 or 6:30 PM)</b>, optional slot #. Teams are matched by name; nothing else changes. The desk, race control and volunteers update at once.</p>
+        <p class="muted mono" style="font-size:12px">Paste from the sheet, one team per line: <b>team name, day (1 or 2), report time (e.g. 18:30 or 6:30 PM)</b>, optional slot #. Teams are matched by name; nothing else changes. The desk, live screen and volunteers update at once.</p>
         <textarea id="sched" rows="6" placeholder="Iron Lungs, 1, 18:00, 1&#10;Cardio Crew, 1, 18:00, 2&#10;Beast Mode, 2, 18:16, 3"></textarea>
         <button id="schedgo" style="margin-top:8px">Check and import</button></details>
-    </div>
-    <div class="row between" style="margin-bottom:10px">
-      <input id="tf" placeholder="Search team or member name" value="${esc(teamFilter)}" style="max-width:320px" data-keep>
-      <div class="row"><span class="label">${store.teams.size} teams</span><button id="csv" class="sm">Export CSV</button></div>
-    </div>
-    <div class="panel plain scroll-x"><table>
-      <thead><tr><th>Team</th><th>Day</th><th>Q#</th><th>Status</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th></tr></thead>
-      <tbody>${views.map((v) => `<tr class="click" data-team="${v.team.id}">
-        <td class="display" style="font-size:16px">${esc(v.team.name)}<div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
-        <td>${v.team.day ?? "?"}</td><td>${v.team.queue_no ?? ''}</td><td>${statusText(v)}</td>
-        <td class="num" data-tid="${v.team.id}" data-k="parent"></td><td class="num">${v.penaltySec ? '+' + v.penaltySec + 's' : ''}</td>
-        <td class="num lime" data-tid="${v.team.id}" data-k="total"></td></tr>`).join('') || '<tr><td colspan="7" class="empty">No teams yet.</td></tr>'}</tbody>
-    </table></div>`;
-  $('#tf').addEventListener('input', (e) => { teamFilter = e.target.value; clearTimeout(renderTeams.t); renderTeams.t = setTimeout(() => { render(); $('#tf')?.focus(); $('#tf')?.setSelectionRange(99, 99); }, 250); });
+    </div>`;
   $('#addt').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
@@ -254,9 +224,7 @@ function renderTeams(pane) {
     const ok = await q(sb.from('teams').insert(rows), `${rows.length} teams added`);
     if (ok) $('#bulk').value = '';
   });
-  $('#csv').addEventListener('click', () => exportCsv(store.views()));
   $('#schedgo').addEventListener('click', importSchedule);
-  $$('[data-team]', pane).forEach((r) => r.addEventListener('click', () => openTeam(r.dataset.team)));
 }
 
 function printCodes() {
@@ -428,7 +396,7 @@ function refreshTeamModal(force = false) {
     if (r) rpc('admin_delete_penalty', { p_id: b.dataset.delpen, p_reason: r.r }, 'Penalty deleted');
   }));
   $$('[data-restorepen]', box).forEach((b) => b.addEventListener('click', () => q(sb.from('penalties').update({ deleted_at: null, deleted_by: null, delete_reason: null }).eq('id', b.dataset.restorepen), 'Penalty restored')));
-  $('[data-history]', box).addEventListener('click', () => { auditFilter = tm.code; tab = 'audit'; closeModal(); render(); });
+  $('[data-history]', box).addEventListener('click', () => { auditFilter = tm.code; tab = 'setup'; sub = 'audit'; localStorage.setItem('gyrox.admin.tab', tab); localStorage.setItem('gyrox.admin.sub', sub); closeModal(); render(); });
   $('[data-delteam]', box).addEventListener('click', async () => {
     const r = await prompt2({ title: `Delete ${tm.name} and all its timings?`, fields: [{ name: 'c', label: `Type the team name to confirm` }], submit: 'Delete forever', danger: true });
     if (r && r.c.trim().toLowerCase() === tm.name.trim().toLowerCase()) { await q(sb.from('teams').delete().eq('id', tm.id), 'Team deleted'); closeModal(); }
@@ -458,6 +426,24 @@ function renderResults(pane) {
     ${dq.length ? `<div class="panel plain"><h3 class="display red">Disqualified</h3>${dq.map((v) => `<div class="mono" style="padding:4px 0">${teamTag(v)} <span class="muted">${esc(v.team.dq_reason || '')}</span></div>`).join('')}</div>` : ''}`;
   $$('[data-team]', pane).forEach((r) => r.addEventListener('click', () => openTeam(r.dataset.team)));
   $('#csv2').addEventListener('click', () => exportCsv([...finished, ...onCourse, ...dq]));
+  pane.insertAdjacentHTML('beforeend', '<div id="timings" style="margin-top:14px"></div>');
+  renderControl($('#timings', pane), { store, me, render, openTeam }, 'timings');
+}
+
+// ---------------------------------------------------------------------------
+// SETUP: things done before or after the event, plus history.
+// ---------------------------------------------------------------------------
+function renderSetup(pane) {
+  if (!SUBS.some(([k]) => k === sub)) sub = 'teams';
+  pane.innerHTML = `<div class="seg-ctl" style="max-width:100%;overflow-x:auto;margin-bottom:12px">${SUBS.map(([k, l]) => `<button data-sub="${k}" class="${sub === k ? 'active' : ''}">${l}</button>`).join('')}</div><div id="subpane"></div>`;
+  $$('[data-sub]', pane).forEach((b) => b.addEventListener('click', () => { sub = b.dataset.sub; localStorage.setItem('gyrox.admin.sub', sub); render(); }));
+  const sp = $('#subpane', pane);
+  const c = { store, me, render, openTeam };
+  if (sub === 'teams') renderAddTeams(sp);
+  else if (sub === 'timing') renderRace(sp, c, 'setup');
+  else if (sub === 'backup') renderControl(sp, c, 'backup');
+  else if (sub === 'alerts') renderAlerts(sp);
+  else renderAudit(sp);
 }
 
 // ---------------------------------------------------------------------------
