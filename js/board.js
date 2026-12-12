@@ -198,8 +198,9 @@ function confetti(cv, n) {
 // music all the time (hidden player) and cuts in as video on the admin's cue.
 // Controlled from admin → Projector (table board_state).
 // ---------------------------------------------------------------------------
-const BS = { mode: 'auto', loop_sec: 150, clip_sec: 60, playlist: [], idx: 0, playing: true, muted: false, volume: 80 };
+const BS = { mode: 'auto', clip_sec: 30, playlist: [], idx: 0, playing: true, muted: false, volume: 80 };
 let bs = { ...BS };
+let clipUntil = 0;
 let yt = null, ytReady = false, ytKey = '', ytState = -1, gesture = false, showing = 'loop', lastNow = '', lastBeat = 0;
 
 export function ytParse(u) {
@@ -218,9 +219,15 @@ function initMedia() {
   if (!box) return;
   document.body.classList.add('has-vid');
   box.innerHTML = `<div class="b-vid show-loop" id="bvid">
-    <video id="loopv" src="${LOOP_SRC}" autoplay loop muted playsinline></video>
+    <video id="loopv" src="${LOOP_SRC}" autoplay muted playsinline></video>
     <div id="ytwrap"><div id="ytp"></div></div>
     ${isPublic ? '' : '<button id="snd" class="b-snd">Click anywhere for music</button>'}</div>`;
+  // Auto: the GYROX loop plays once, then the music video for clip_sec, then the loop again.
+  $('#loopv').addEventListener('ended', () => {
+    const has = (bs.playlist || []).length > 0 && ytReady && !isPublic;
+    if (has && bs.mode === 'auto') { clipUntil = Date.now() + Math.max(5, +bs.clip_sec || 30) * 1000; phaseTick(); }
+    else restartLoop();
+  });
   if (isPublic) return;
   const go = () => { gesture = true; $('#snd')?.remove(); applyBoard(); };
   document.addEventListener('click', go, { once: true });
@@ -283,16 +290,21 @@ function phaseTick() {
   const has = (bs.playlist || []).length > 0 && ytReady;
   let want = 'loop';
   if (has && bs.mode === 'clips') want = 'clips';
-  else if (has && bs.mode === 'auto') {
-    const L = Math.max(5, +bs.loop_sec || 150), C = Math.max(5, +bs.clip_sec || 60);
-    want = (Date.now() / 1000) % (L + C) < L ? 'loop' : 'clips';
-  }
+  else if (has && bs.mode === 'auto' && Date.now() < clipUntil) want = 'clips';
   if (want !== showing) {
+    if (want === 'loop') restartLoop();
     showing = want;
     const v = $('#bvid');
     if (v) { v.classList.toggle('show-loop', want === 'loop'); v.classList.toggle('show-clips', want === 'clips'); }
   }
   reportNow();
+}
+
+function restartLoop() {
+  const v = $('#loopv');
+  if (!v) return;
+  v.currentTime = 0;
+  v.play().catch(() => {});
 }
 
 // Tell the admin page what is on screen (and that the projector is on).

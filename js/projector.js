@@ -5,7 +5,7 @@
 // ---------------------------------------------------------------------------
 import { sb, now, $, $$, esc, toast, errMsg } from './core.js';
 
-const BS = { mode: 'auto', loop_sec: 150, clip_sec: 60, playlist: [], idx: 0, playing: true, muted: false, volume: 80 };
+const BS = { mode: 'auto', clip_sec: 30, playlist: [], idx: 0, playing: true, muted: false, volume: 80 };
 
 function ytOk(u) {
   try {
@@ -48,10 +48,9 @@ export function renderProjector(pane, { store }) {
         <label class="row" style="gap:8px" data-keep><span class="label">Volume</span><input type="range" min="0" max="100" step="5" value="${bs.volume}" id="vol" style="width:160px;padding:0"></label>
       </div>
       <form id="timing" class="row" style="margin-top:12px;align-items:flex-end" data-keep>
-        <label class="f" style="width:170px"><span class="label">GYROX loop for (sec)</span><input name="loop_sec" type="number" min="5" value="${bs.loop_sec}"></label>
-        <label class="f" style="width:170px"><span class="label">Then video for (sec)</span><input name="clip_sec" type="number" min="5" value="${bs.clip_sec}"></label>
+        <label class="f" style="width:220px"><span class="label">Music video for (sec)</span><input name="clip_sec" type="number" min="5" value="${bs.clip_sec}"></label>
         <button>Save timing</button>
-        <span class="muted mono" style="font-size:12px">In Auto, music never stops; only the picture switches.</span>
+        <span class="muted mono" style="font-size:12px">Auto: the GYROX loop plays once (32 s), then the music video for this long, then the loop again. Music never stops.</span>
       </form>
     </div>
     <div class="panel plain">
@@ -78,7 +77,7 @@ export function renderProjector(pane, { store }) {
   $('[data-next]', pane).addEventListener('click', () => list.length && save({ idx: (cur + 1) % list.length, playing: true }));
   $('[data-prev]', pane).addEventListener('click', () => list.length && save({ idx: (cur - 1 + list.length) % list.length, playing: true }));
   $('#vol', pane).addEventListener('change', (e) => save({ volume: +e.target.value }));
-  $('#timing', pane).addEventListener('submit', (e) => { e.preventDefault(); save({ loop_sec: +e.target.loop_sec.value, clip_sec: +e.target.clip_sec.value }, 'Timing saved'); });
+  $('#timing', pane).addEventListener('submit', (e) => { e.preventDefault(); save({ clip_sec: +e.target.clip_sec.value }, 'Timing saved'); });
   $('#addv', pane).addEventListener('submit', (e) => {
     e.preventDefault();
     const url = e.target.url.value.trim();

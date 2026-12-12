@@ -39,6 +39,7 @@ async function boot() {
 function renderBar() {
   bar.innerHTML = brandBar(`<span class="conn ${store?.connected ? 'ok' : ''}" title="Live connection"></span>
     <span class="chip lime">Admin</span>
+    <a class="chip" href="desk.html" target="_blank">Registration desk ↗</a>
     <a class="chip" href="volunteer.html">Volunteer app</a>
     <a class="chip" href="board.html" target="_blank">Projector ↗</a>
     <button class="chip" id="so" style="padding:6px 10px">${esc(me.full_name || me.username)} · Sign out</button>`);
