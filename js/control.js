@@ -134,9 +134,10 @@ export function renderControl(pane, c) {
     <p class="mono muted" style="font-size:11px">Next · arriving = left the previous post, start now. Next · on the way = on the run that leads here. Proposed = predicted from live pace, can change. A team stays in its lane; a lane switch is only by your approval.</p>
 
     <div class="panel plain" style="margin-top:14px"><div class="row between"><h3 class="display">Volunteers on duty · ${roster.length}</h3><span class="mono muted" style="font-size:12px">Volunteers sign in to a post on their phone; handover = one signs out, the next signs in.</span></div>
-      <table style="margin-top:8px"><thead><tr><th>Post</th><th>Name</th><th>Since</th><th>Last seen</th><th>Handling now</th></tr></thead><tbody>
+      <table style="margin-top:8px"><thead><tr><th>Post</th><th>Name</th><th>Since</th><th>Last seen</th><th>Handling now</th><th></th></tr></thead><tbody>
       ${roster.map((r) => { const pl = plans[r.post]; const live = t - ts(r.last_seen) < 2 * MIN; return `<tr><td class="display">${esc(r.post)}</td><td>${esc(r.name)}</td><td class="mono">${fmtClock(r.signed_in_at)}</td>
-        <td class="mono ${live ? '' : 'amber'}" data-ago="${r.last_seen}"></td><td>${pl ? (pl.here.map((v) => esc(v.team.name)).join(', ') || (pl.next ? `<span class="muted">next: ${esc(pl.next.v.team.name)}</span>` : '<span class="muted">—</span>')) : '—'}</td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">Nobody signed in yet.</td></tr>'}
+        <td class="mono ${live ? '' : 'amber'}" data-ago="${r.last_seen}"></td><td>${pl ? (pl.here.map((v) => esc(v.team.name)).join(', ') || (pl.next ? `<span class="muted">next: ${esc(pl.next.v.team.name)}</span>` : '<span class="muted">—</span>')) : '—'}</td>
+        <td class="num"><button class="sm ghost" data-volout="${r.id}">Sign out</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nobody signed in yet.</td></tr>'}
       </tbody></table>
       ${recentOut.length ? `<div class="mono muted" style="font-size:12px;margin-top:6px">Signed out: ${recentOut.map((r) => `${esc(r.name)} (${esc(r.post)}, ${fmtClock(r.signed_out_at)})`).join(' · ')}</div>` : ''}
       ${POSTS.filter((p) => !closed.has(p) && !onDuty(store, p, t).length).length ? `<div class="mono amber" style="font-size:12px;margin-top:6px">No volunteer at: ${POSTS.filter((p) => !closed.has(p) && !onDuty(store, p, t).length).join(', ')}</div>` : ''}
@@ -198,5 +199,13 @@ export function renderControl(pane, c) {
   });
   $('#autoplay', pane)?.addEventListener('click', () => toggleAutoplay(ctx));
   if ($('#rotp', pane)) bindRotationPanel($('#rotp', pane), ctx);
+  $$('[data-volout]', pane).forEach((b) => b.addEventListener('click', async () => {
+    const r = store.station_presence.get(b.dataset.volout);
+    if (!r || !confirm(`Sign ${r.name} out of ${r.post}? Their phone goes back to the post list.`)) return;
+    const { error } = await sb.from('station_presence').update({ signed_out_at: new Date(now()).toISOString() }).eq('id', r.id).is('signed_out_at', null);
+    if (error) return toast(errMsg(error), true);
+    toast(`${r.name} signed out of ${r.post}`);
+    store.loadAll();
+  }));
   void todayDay; void fmtClock;
 }
