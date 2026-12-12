@@ -3,7 +3,7 @@
 //   Live counts · station map (on it now, expected next,
 //   volunteer on duty, open/closed) · volunteers · needs attention · all-team timings.
 // ---------------------------------------------------------------------------
-import { sb, now, SEQS, seqForPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg } from './core.js';
+import { sb, now, SEQS, seqForPost, isRun, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg } from './core.js';
 import { cfgOf, deskState, hhmm, todayDay } from './sched.js';
 import { allPlans, onDuty, staleDuty, closedPosts } from './alloc.js';
 import { setClosed } from './notify.js';
@@ -83,7 +83,7 @@ export function renderControl(pane, c, section = 'top') {
   const onN = openDuty.size;
   const atStn = [...(store.station_presence?.values() || [])].filter((r) => !r.signed_out_at && r.post).length;
   const uncovered = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'AR1', 'AR2', 'AR3', 'AR4', 'BR1', 'BR2', 'BR3', 'BR4'].filter((p) => !closed.has(p) && !onDuty(store, p, t).length);
-  const stat = (n, l, col = '') => `<div class="cc-stat"><b class="${col}">${n}</b><span>${l}</span></div>`;
+  const stat = (n, l, col = '') => `<div class="lv-stat"><b class="${n ? col : 'faint'}">${n}</b><span>${l}</span></div>`;
 
   const postCard = (p) => {
     const pl = plans[p];
@@ -91,24 +91,30 @@ export function renderControl(pane, c, section = 'top') {
     const stale = staleDuty(store, p, t);
     const isClosed = closed.has(p);
     const busy = pl.here.length > 0;
-    const warn = !isClosed && (pl.expected.some((x) => x.confirmed) || busy) && !duty.length;
-    const nxt = pl.expected.slice(0, /R/.test(p) ? 3 : 2);
-    return `<div class="cc-post ${isClosed ? 'closed' : warn ? 'warn' : busy ? 'busy' : ''}">
-      <div class="row between"><span class="pn">${p}</span>
-        ${isClosed ? '<span class="chip red">Closed</span>' : busy ? '<span class="chip lime">Busy</span>' : '<span class="chip">Free</span>'}</div>
-      <div class="sub">${esc(SEQS[seqForPost(p) - 1].name)}</div>
-      <div style="margin-top:6px">${pl.here.map((v) => `<div><b>${esc(v.team.name)}</b> <span class="mono lime" data-tid="${v.team.id}" data-k="seg"></span>${v.openPause ? ' <span class="chip amber">Paused</span>' : ''}</div>`).join('') || '<div class="muted mono" style="font-size:12px">Nobody on it</div>'}</div>
-      <div style="margin-top:6px">${nxt.map((x) => `<div class="mono" style="font-size:12px"><span class="pill ${x.confirmed ? 'conf' : ''}">${x.state === 'arriving' ? 'next · arriving' : x.confirmed ? 'next · on the way' : 'proposed'}</span>
-          ${esc(x.v.team.name)} <span class="muted">${x.state === 'arriving' ? 'now' : '~' + hhmm(x.eta)}</span>${x.paused ? ' <span class="amber">paused</span>' : ''}</div>`).join('') || '<div class="mono muted" style="font-size:12px">No team expected</div>'}</div>
-      <div class="sub" style="margin-top:6px">${duty.length ? `👤 ${duty.map((r) => esc(r.name)).join(', ')}` : '<span class="amber">No volunteer signed in</span>'}${stale.length ? ` · <span class="amber">${stale.map((r) => esc(r.name)).join(', ')} not responding</span>` : ''}</div>
-      ${!/R/.test(p) ? `<div style="margin-top:6px"><button class="sm ghost" data-close="${p}" data-c="${isClosed ? 0 : 1}">${isClosed ? 'Reopen' : 'Close post'}</button></div>` : ''}
+    const expectedSoon = pl.expected.some((x) => x.confirmed);
+    const warn = !isClosed && (expectedSoon || busy) && !duty.length;
+    const run = isRun(p);
+    const nxt = pl.expected.slice(0, run ? 2 : 1);
+    const state = isClosed ? 'closed' : warn ? 'warn' : busy ? 'busy' : '';
+    const nextLine = (x) => `<div class="lv-next">Next: <b>${esc(x.v.team.name)}</b> <span>${x.state === 'arriving' ? 'arriving now' : x.confirmed ? 'on the way' : '~' + hhmm(x.eta)}${x.paused ? ' · paused' : ''}</span></div>`;
+    return `<div class="lv-post ${state} ${run ? 'run' : ''}">
+      <div class="lv-ph"><span class="lv-code">${p}</span><span class="lv-kind">${run ? '1 km run' : esc(SEQS[seqForPost(p) - 1].name)}</span>
+        <span class="lv-st ${isClosed ? 'red' : busy ? 'lime' : ''}">${isClosed ? 'Closed' : busy ? 'Busy' : 'Free'}</span></div>
+      <div class="lv-body">${pl.here.map((v) => `<div class="lv-team"><b>${esc(v.team.name)}</b><span class="mono lime" data-tid="${v.team.id}" data-k="seg"></span>${v.openPause ? '<span class="chip amber">Paused</span>' : ''}</div>`).join('')}
+        ${nxt.map(nextLine).join('')}</div>
+      <div class="lv-pf">${duty.length ? `<span class="lv-vol">${duty.map((r) => esc(r.name)).join(', ')}${stale.length ? ' <span class="amber">· no signal</span>' : ''}</span>` : `<span class="${warn ? 'red' : 'faint'}">${warn ? 'No volunteer here' : 'No volunteer'}</span>`}
+        ${run ? '' : `<button class="lv-link" data-close="${p}" data-c="${isClosed ? 0 : 1}">${isClosed ? 'Reopen' : 'Close'}</button>`}</div>
     </div>`;
+  };
+  const lane = (L, title) => {
+    const order = [1, 2, 3, 4].flatMap((n) => [`${L}${n}`, `${L}R${n}`]);
+    return `<section class="lv-lane"><h3>${title} <small>${order.join(' › ')}</small></h3><div class="lv-grid">${order.map(postCard).join('')}</div></section>`;
   };
 
   const attention = [
-    ...views.filter((v) => v.openPause).map((v) => `<div class="mono amber" style="font-size:13px">⏸ ${esc(v.team.name)} paused at ${esc(v.openPause.post || '?')} · ${esc(v.openPause.reason)} · since ${fmtClock(v.openPause.paused_at)}</div>`),
-    ...views.filter((v) => ds(v) === 'late' && (!today || String(v.team.day) === String(today))).map((v) => `<div class="mono red" style="font-size:13px">⏰ ${esc(v.team.name)} not arrived · due ${hhmm(ts(v.team.report_at))}</div>`),
-    ...[...closed].map((p) => `<div class="mono red" style="font-size:13px">⛔ ${p} closed</div>`),
+    ...views.filter((v) => v.openPause).map((v) => `<div class="lv-a amber">Paused: ${esc(v.team.name)} at ${esc(v.openPause.post || '?')} · ${esc(v.openPause.reason)} · since ${fmtClock(v.openPause.paused_at)}</div>`),
+    ...views.filter((v) => ds(v) === 'late' && (!today || String(v.team.day) === String(today))).map((v) => `<div class="lv-a red">Late: ${esc(v.team.name)} has not arrived (due ${hhmm(ts(v.team.report_at))})</div>`),
+    ...[...closed].map((p) => `<div class="lv-a red">${p} is closed</div>`),
   ];
 
   // All-team timings
@@ -118,17 +124,14 @@ export function renderControl(pane, c, section = 'top') {
 
   const parts = {
     backup: `${backupPanel()}${betaPanel(store) || '<div class="panel plain"><h3 class="display">Beta reset</h3><p class="mono muted" style="font-size:12px">Hidden: the event is live.</p></div>'}`,
-    top: `    <div class="row between" style="margin-bottom:10px">
-      <div class="row cc-stats">${stat(cnt.expected, 'Not arrived')}${stat(cnt.late, 'Late', 'red')}${stat(cnt.arrived, 'At the desk', 'amber')}${stat(cnt.racing, 'Racing', 'lime')}${stat(cnt.paused, 'Paused', 'amber')}${stat(cnt.finished, 'Finished', 'cyan')}${stat(cnt.noshow, 'No-show / DQ', 'red')}</div>
+    top: `<div class="lv-strip">
+      <div class="lv-stats">${stat(cnt.expected, 'Not arrived')}${stat(cnt.late, 'Late', 'red')}${stat(cnt.arrived, 'At the desk', 'amber')}${stat(cnt.racing, 'Racing', 'lime')}${stat(cnt.paused, 'Paused', 'amber')}${stat(cnt.finished, 'Finished', 'cyan')}${stat(cnt.noshow, 'Out', 'red')}</div>
       ${dayBarHtml(cfg, t)}
     </div>
-    <div class="mono" style="font-size:13px;margin-bottom:10px">Volunteers: <b class="${onN ? 'lime' : 'red'}">${onN} logged in</b> · ${atStn} at a station${uncovered.length ? ` · <span class="amber">${uncovered.length > 5 ? `${uncovered.length} of 16 stations have nobody signed in` : `nobody at ${uncovered.join(', ')}`}</span>` : ' · every station covered'} · <a href="#" data-goto="staff">Allot stations</a></div>
-    ${attention.length ? `<div class="panel plain" style="border-color:var(--amber)"><div class="label amber" style="margin-bottom:6px">Needs attention</div>${attention.join('')}</div>` : ''}`,
-    stations: `    <h3 class="display" style="margin:6px 0 8px">Stations · lane A</h3><div class="cc-grid">${['A1', 'A2', 'A3', 'A4'].map(postCard).join('')}</div>
-    <h3 class="display" style="margin:14px 0 8px">Stations · lane B</h3><div class="cc-grid">${['B1', 'B2', 'B3', 'B4'].map(postCard).join('')}</div>
-    <h3 class="display" style="margin:14px 0 8px">Runs · lane A (AR1-AR4)</h3><div class="cc-grid">${['AR1', 'AR2', 'AR3', 'AR4'].map(postCard).join('')}</div>
-    <h3 class="display" style="margin:14px 0 8px">Runs · lane B (BR1-BR4)</h3><div class="cc-grid">${['BR1', 'BR2', 'BR3', 'BR4'].map(postCard).join('')}</div>
-    <p class="mono muted" style="font-size:11px">Next · arriving = left the previous post, start now. Next · on the way = on the run that leads here. Proposed = predicted from live pace, can change. A team stays in its lane; a lane switch is only by your approval.</p>`,
+    <div class="lv-vols"><b class="${onN ? 'lime' : 'red'}">${onN} volunteers logged in</b> · ${atStn} at a station${uncovered.length ? ` · <span class="amber">${uncovered.length > 5 ? `${uncovered.length} of 16 stations have nobody` : `nobody at ${uncovered.join(', ')}`}</span>` : ' · every station covered'} · <a href="#" data-goto="staff">Allot stations</a></div>
+    ${attention.length ? `<div class="lv-attn"><div class="lv-attn-h">Needs attention</div>${attention.join('')}</div>` : ''}`,
+    stations: `${lane('A', 'Lane A')}${lane('B', 'Lane B')}
+    <p class="lv-legend">Next: on the way = on the run before this station · arriving now = left the previous station · ~time = predicted from live pace. A team stays in its lane; a lane switch needs your approval.</p>`,
     timings: `    <div class="panel plain scroll-x"><div class="row between"><h3 class="display">Every team, every station time · ${tv.length}</h3>
       <div class="seg-ctl">${[['all', 'All days'], ['1', 'Day 1'], ['2', 'Day 2']].map(([k, l]) => `<button data-ccday="${k}" class="${tDay === k ? 'active' : ''}">${l}</button>`).join('')}</div>
       <div class="seg-ctl">${[['all', 'All'], ['notstarted', 'Yet to start'], ['racing', 'Racing'], ['paused', 'Paused'], ['finished', 'Finished'], ['noshow', 'No-show'], ['dq', 'DQ']].map(([k, l]) => `<button data-tf="${k}" class="${tFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div></div>

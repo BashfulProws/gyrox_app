@@ -91,12 +91,11 @@ export function alertBarHtml(store) {
       <div><span class="tier ${e.tier}">${TIERS[e.tier]}</span> <b>${esc(e.title)}</b> ${e.body ? `<span class="mono" style="font-size:13px">· ${esc(e.body)}</span>` : ''}
         <span class="mono muted" style="font-size:11px"> ${fmtClock(e.at)}${e.actor_name ? ' · ' + esc(e.actor_name) : ''}</span></div>
       <div class="row">${actions(e)}</div></div></div>`;
-  return `<div id="alertbar" style="margin-bottom:10px">
-    <div class="row between" style="margin-bottom:6px">
-      <div class="row mono" style="font-size:12px">
-        <span class="tier critical">${crit.length} critical</span><span class="tier high">${high.length} high</span>
-      </div>
-      <div class="row">${soundOn ? '<button class="sm ghost" id="snd-off">Sound on · mute</button>' : '<button class="sm primary" id="snd-on">Turn on alert sound</button>'}</div>
+  return `<div id="alertbar" class="ab">
+    <div class="ab-top">
+      <span class="ab-sum ${crit.length ? 'red' : high.length ? 'amber' : 'faint'}">${crit.length || high.length ? `${crit.length ? `${crit.length} critical` : ''}${crit.length && high.length ? ' · ' : ''}${high.length ? `${high.length} high` : ''}` : 'No alerts'}</span>
+      <span class="grow"></span>
+      ${soundOn ? '<button class="sm ghost" id="snd-off">Alert sound on · mute</button>' : '<button class="sm" id="snd-on">Turn on alert sound</button>'}
     </div>
     ${crit.map(row).join('')}
     ${high.slice(0, 4).map(row).join('')}
