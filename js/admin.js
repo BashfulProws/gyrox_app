@@ -1,6 +1,6 @@
 import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, rankViews,
-  SEQS, POSTS, seqForPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, watchSession, PENALTY_SEC,
+  SEQS, POSTS, STATION_CODES, seqForPost, laneOfPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, watchSession, PENALTY_SEC,
 } from './core.js';
 import { renderRace, startLoop, extraTables } from './racecontrol.js';
 import { renderProjector } from './projector.js';
@@ -59,7 +59,7 @@ function renderBar() {
 // Six tabs. Live = what is happening now. Teams = every team. Results = ranking and full timings.
 // Volunteers = sign-out. Projector = screen and music. Setup = everything done before or after the event.
 const TABS = [['live', 'Live'], ['teams', 'Teams'], ['results', 'Results'], ['staff', 'Volunteers'], ['proj', 'Projector'], ['setup', 'Setup']];
-const SUBS = [['teams', 'Add teams and schedule'], ['timing', 'Timing and messages'], ['backup', 'Backup and reset'], ['alerts', 'Alert history'], ['audit', 'Audit log']];
+const SUBS = [['teams', 'Import schedule'], ['timing', 'Timing and messages'], ['backup', 'Backup and reset'], ['alerts', 'Alert history'], ['audit', 'Audit log']];
 
 // Live updates re-draw the page every few seconds. Carry over anything the admin has typed or
 // picked but not saved yet (e.g. the Category dropdown in "Register a team"), so it is not reset.
@@ -181,49 +181,15 @@ function renderTeams(pane) {
   $('#csv').addEventListener('click', () => exportCsv(store.views()));
 }
 
-// Setup > Add teams and schedule: register, bulk add, import the schedule.
+// Setup > Import schedule. The 47 teams are final: no team registration, only day and report times.
 function renderAddTeams(pane) {
   pane.innerHTML = `
     <div class="panel" data-keep>
-      <h3 class="display">Register a team</h3>
-      <form id="addt" class="row" style="margin-top:12px;align-items:flex-end">
-        <label class="f grow" style="min-width:180px"><span class="label">Team name</span><input name="name" required></label>
-        <label class="f" style="width:100px"><span class="label">Day</span><select name="day"><option value="">—</option><option>1</option><option>2</option></select></label>
-        <label class="f" style="width:100px"><span class="label">Queue #</span><input name="queue_no" type="number" inputmode="numeric"></label>
-        <label class="f grow" style="min-width:200px"><span class="label">Members (optional)</span><input name="members" placeholder="Asha, Rohan, Kiran"></label>
-        <button class="primary">Add team</button>
-      </form>
-      <details style="margin-top:12px"><summary class="label" style="cursor:pointer">Bulk add (paste from a sheet)</summary>
-        <p class="muted mono" style="font-size:12px">One team per line: <b>name, day (1/2 or blank), queue #, members</b>. Tabs work too.</p>
-        <textarea id="bulk" rows="5" placeholder="Iron Lungs, 1, 1, Asha; Rohan"></textarea>
-        <button id="bulkgo" style="margin-top:8px">Add all</button></details>
-      <details style="margin-top:12px" open><summary class="label" style="cursor:pointer">Import the schedule (day + report time for existing teams)</summary>
-        <p class="muted mono" style="font-size:12px">Paste from the sheet, one team per line: <b>team name, day (1 or 2), report time (e.g. 18:30 or 6:30 PM)</b>, optional slot #. Teams are matched by name; nothing else changes. The desk, live screen and volunteers update at once.</p>
-        <textarea id="sched" rows="6" placeholder="Iron Lungs, 1, 18:00, 1&#10;Cardio Crew, 1, 18:00, 2&#10;Beast Mode, 2, 18:16, 3"></textarea>
-        <button id="schedgo" style="margin-top:8px">Check and import</button></details>
+      <h3 class="display">Import the schedule (day + report time for existing teams)</h3>
+      <p class="muted mono" style="font-size:12px">Paste from the sheet, one team per line: <b>team name, day (1 or 2), report time (e.g. 18:30 or 6:30 PM)</b>, optional slot #. Teams are matched by name; nothing else changes. The desk, live screen and volunteers update at once.</p>
+      <textarea id="sched" rows="8" placeholder="Iron Lungs, 1, 18:00, 1&#10;Cardio Crew, 1, 18:00, 2&#10;Beast Mode, 2, 18:16, 3"></textarea>
+      <button id="schedgo" style="margin-top:8px">Check and import</button>
     </div>`;
-  $('#addt').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = Object.fromEntries(new FormData(e.target));
-    const row = { name: fd.name.trim(), day: fd.day ? +fd.day : null, members: fd.members.trim(), queue_no: fd.queue_no ? +fd.queue_no : null };
-    const { data, error } = await sb.from('teams').insert(row).select().single();
-    if (error) return toast(errMsg(error), true);
-    toast(`${data.name} added`);
-    e.target.reset();
-    await store.loadAll();
-  });
-  $('#bulkgo').addEventListener('click', async () => {
-    const lines = $('#bulk').value.split('\n').map((l) => l.trim()).filter(Boolean);
-    const rows = [];
-    for (const l of lines) {
-      const [name, d, qn, ...rest] = l.split(/\t|,/).map((x) => x.trim());
-      if (!name || (d && !['1', '2'].includes(d))) { toast(`Skipped: "${l}" (check day)`, true); continue; }
-      rows.push({ name, day: d ? +d : null, queue_no: qn ? +qn : null, members: rest.join(', ') });
-    }
-    if (!rows.length) return;
-    const ok = await q(sb.from('teams').insert(rows), `${rows.length} teams added`);
-    if (ok) $('#bulk').value = '';
-  });
   $('#schedgo').addEventListener('click', importSchedule);
 }
 
@@ -490,27 +456,60 @@ async function importSchedule() {
 // ---------------------------------------------------------------------------
 // VOLUNTEERS
 // ---------------------------------------------------------------------------
-// One table: every volunteer account, its fixed station, on/off duty and one Sign out.
-// Accounts (volunteer1..volunteer50) and stations are set up in the database; there is
-// no add-login form and no moving volunteers between posts.
+// Volunteers log in first; the admin then allots a station to each one. The phone shows
+// "waiting" until then, and the station as soon as it is allotted. One volunteer per station.
+let volAll = false;
+const stationLabel = (c) => (c === 'DESK' ? 'Registration desk' : `${SEQS[seqForPost(c) - 1].name}, lane ${laneOfPost(c)}`);
 function renderStaff(pane) {
   const t = now();
-  const vols = [...store.profiles.values()].filter((p) => p.role === 'volunteer')
-    .sort((a, b) => (parseInt(a.username.replace(/\D/g, ''), 10) || 0) - (parseInt(b.username.replace(/\D/g, ''), 10) || 0) || a.username.localeCompare(b.username));
+  const num = (p) => parseInt(p.username.replace(/\D/g, ''), 10) || 0;
+  const vols = [...store.profiles.values()].filter((p) => p.role === 'volunteer').sort((a, b) => num(a) - num(b) || a.username.localeCompare(b.username));
   const duty = (id) => [...(store.station_presence?.values() || [])].filter((r) => r.user_id === id && !r.signed_out_at)
     .sort((a, b) => new Date(b.signed_in_at) - new Date(a.signed_in_at))[0];
-  const on = vols.filter((p) => duty(p.id)).length;
+  const holder = new Map(vols.filter((p) => p.station && p.station !== 'DESK').map((p) => [p.station, p]));
+  const logged = vols.filter((p) => duty(p.id));
+  const waiting = logged.filter((p) => !p.station);
+  const rank = (p) => (duty(p.id) ? (p.station ? 1 : 0) : p.station ? 2 : 3);
+  const rows = (volAll ? vols : vols.filter((p) => rank(p) < 3)).sort((a, b) => rank(a) - rank(b) || num(a) - num(b));
+  const opt = (c, p) => { const h = holder.get(c); const taken = h && h.id !== p.id; return `<option value="${c}" ${p.station === c ? 'selected' : ''} ${taken ? 'disabled' : ''}>${c} · ${esc(stationLabel(c))}${taken ? ` (${esc(h.username)})` : ''}</option>`; };
+  const group = (label, codes, p) => `<optgroup label="${label}">${codes.map((c) => opt(c, p)).join('')}</optgroup>`;
+  const tile = (c) => { const h = holder.get(c); const on = h && duty(h.id); return `<div class="cc-post ${on ? 'busy' : h ? 'warn' : ''}"><div class="row between"><span class="pn">${c}</span>${h ? (on ? '<span class="chip lime">Allotted</span>' : '<span class="chip amber">Offline</span>') : '<span class="chip red">Free</span>'}</div>
+    <div class="sub">${esc(stationLabel(c))}</div><div style="margin-top:4px;font-size:13px">${h ? `<b>${esc(h.username)}</b>` : '<span class="amber">No volunteer yet</span>'}</div></div>`; };
   pane.innerHTML = `
-    <div class="panel plain scroll-x">
-      <div class="row between"><h3 class="display">Volunteers · ${on} on duty · ${vols.length - on} off duty</h3>
-        <span class="mono muted" style="font-size:12px">On duty = signed in on their phone (they go on duty at their station automatically). Sign out ends their login on every device.</span></div>
-      <table style="margin-top:8px"><thead><tr><th>Username</th><th>Station</th><th>Duty</th><th></th></tr></thead><tbody>
-      ${vols.map((p) => { const d = duty(p.id); const quiet = d && t - new Date(d.last_seen).getTime() > 2 * 60000; return `<tr data-user="${p.id}">
+    <div class="panel">
+      <div class="row between"><h3 class="display">Stations · ${holder.size} of 16 allotted</h3>
+        <button class="sm ghost" id="clearall" ${holder.size || vols.some((p) => p.station) ? '' : 'disabled'}>Clear all allotments</button></div>
+      <div class="cc-grid" style="margin-top:10px">${STATION_CODES.map(tile).join('')}</div>
+    </div>
+    <div class="panel plain scroll-x" data-keep>
+      <div class="row between"><h3 class="display">Volunteers · ${logged.length} logged in${waiting.length ? ` · <span class="amber">${waiting.length} waiting for a station</span>` : ''}</h3>
+        <button class="sm ghost" id="volall">${volAll ? 'Show only logged in' : `Show all ${vols.length} accounts`}</button></div>
+      <p class="mono muted" style="font-size:12px;margin:6px 0 0">Volunteers sign in on their phones. Pick a station for each one; it appears on their phone within a few seconds. Sign out ends their login on every device and keeps the station allotted until you clear it.</p>
+      <table style="margin-top:8px"><thead><tr><th>Username</th><th>Logged in</th><th>Station</th><th></th></tr></thead><tbody>
+      ${rows.map((p) => { const d = duty(p.id); const quiet = d && t - new Date(d.last_seen).getTime() > 2 * 60000; return `<tr data-user="${p.id}">
         <td class="mono">${esc(p.username)}${p.full_name ? ` <span class="muted">· ${esc(p.full_name)}</span>` : ''}</td>
-        <td class="display">${esc(p.station || '—')}</td>
-        <td>${d ? `<span class="chip lime">On duty</span> <span class="mono muted" style="font-size:11px">since ${fmtClock(d.signed_in_at)}${quiet ? ' · <span class="amber">no signal</span>' : ''}</span>` : '<span class="chip">Off duty</span>'}</td>
-        <td class="num"><button class="sm ${d ? 'danger' : 'ghost'}" data-signout>Sign out</button></td></tr>`; }).join('') || '<tr><td colspan="4" class="empty">No volunteer accounts.</td></tr>'}
+        <td>${d ? `<span class="chip lime">Logged in</span> <span class="mono muted" style="font-size:11px">since ${fmtClock(d.signed_in_at)}${quiet ? ' · <span class="amber">no signal</span>' : ''}</span>` : '<span class="chip">Not logged in</span>'}</td>
+        <td><select data-station style="min-width:230px;${d && !p.station ? 'border-color:var(--amber)' : ''}"><option value="">— no station —</option>
+          ${group('Lane A stations', ['A1', 'A2', 'A3', 'A4'], p)}${group('Lane A 1 km runs', ['AR1', 'AR2', 'AR3', 'AR4'], p)}
+          ${group('Lane B stations', ['B1', 'B2', 'B3', 'B4'], p)}${group('Lane B 1 km runs', ['BR1', 'BR2', 'BR3', 'BR4'], p)}
+          <optgroup label="Other"><option value="DESK" ${p.station === 'DESK' ? 'selected' : ''}>DESK · Registration desk</option></optgroup></select></td>
+        <td class="num"><button class="sm ${d ? 'danger' : 'ghost'}" data-signout>Sign out</button></td></tr>`; }).join('') || '<tr><td colspan="4" class="empty">Nobody has logged in yet.</td></tr>'}
       </tbody></table></div>`;
+  $('#volall', pane).addEventListener('click', () => { volAll = !volAll; render(); });
+  $('#clearall', pane).addEventListener('click', async () => {
+    if (!confirm('Clear every station allotment? All phones go back to the waiting screen.')) return;
+    const r = await rpc('admin_clear_stations', {});
+    if (r !== null) toast('All allotments cleared');
+  });
+  $$('[data-station]', pane).forEach((sel) => sel.addEventListener('change', async () => {
+    const id = sel.closest('[data-user]').dataset.user;
+    const p = store.profiles.get(id);
+    sel.blur();
+    const r = await rpc('admin_set_station', { p_user: id, p_station: sel.value });
+    if (r && r !== true) toast(r.station ? `${r.username} → ${r.station}. Their phone updates in a few seconds.` : `${r.username}: station cleared`);
+    else if (r === null) render();
+    void p;
+  }));
   $$('[data-signout]', pane).forEach((b) => b.addEventListener('click', async () => {
     const id = b.closest('[data-user]').dataset.user;
     const p = store.profiles.get(id);

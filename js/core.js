@@ -8,23 +8,24 @@ export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 });
 
 // ---------------------------------------------------------------------------
-// Course definition. seq 1..8 = S1 R1 S2 R2 S3 R3 S4 R4.
+// Course definition. seq 1..8 = S1 Run1 S2 Run2 S3 Run3 S4 Run4.
 // ---------------------------------------------------------------------------
 export const STATIONS = ['Burpee Broad Jumps', 'Weighted Lunges', "Farmer's Carry", 'Spider-Man Crawl'];
 export const SEQS = [1, 2, 3, 4, 5, 6, 7, 8].map((seq) => {
   const n = Math.ceil(seq / 2);
   const run = seq % 2 === 0;
-  return { seq, n, run, short: run ? `R${n}` : `S${n}`, name: run ? `1 km Run ${n}` : STATIONS[n - 1], posts: run ? [`R${n}`, `BR${n}`] : [`A${n}`, `B${n}`] };
+  return { seq, n, run, short: run ? `Run ${n}` : `S${n}`, name: run ? `1 km Run ${n}` : STATIONS[n - 1], posts: run ? [`AR${n}`, `BR${n}`] : [`A${n}`, `B${n}`] };
 });
 export const PENALTY_SEC = 10; // every penalty is 10 seconds (Goutam, 12 Dec)
-// Two lanes, each with its own stations and its own 1 km runs: lane A = A1-A4 + R1-R4,
+// Two lanes, each with its own stations and its own 1 km runs: lane A = A1-A4 + AR1-AR4,
 // lane B = B1-B4 + BR1-BR4. Every station or run a team does is its own record
 // (segments row, unique id) with its own timer, so both lanes run side by side.
-export const POSTS = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'R1', 'R2', 'R3', 'R4', 'BR1', 'BR2', 'BR3', 'BR4'];
+export const STATION_CODES = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'AR1', 'AR2', 'AR3', 'AR4', 'BR1', 'BR2', 'BR3', 'BR4'];
+export const POSTS = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'AR1', 'AR2', 'AR3', 'AR4', 'BR1', 'BR2', 'BR3', 'BR4'];
 export const isRun = (p) => /R/.test(p || '');
-export const laneOfPost = (p) => (p?.startsWith('BR') ? 'B' : p?.[0] === 'R' ? 'A' : p?.[0]);
-export const runPost = (lane, n) => `${lane === 'B' ? 'BR' : 'R'}${n}`;
-export const seqForPost = (p) => (p.startsWith('BR') ? +p[2] * 2 : p[0] === 'R' ? +p[1] * 2 : +p[1] * 2 - 1);
+export const laneOfPost = (p) => p?.[0];   // A1, AR1 = lane A; B1, BR1 = lane B
+export const runPost = (lane, n) => `${lane === 'B' ? 'B' : 'A'}R${n}`;
+export const seqForPost = (p) => (p[1] === 'R' ? +p[2] * 2 : +p[1] * 2 - 1);
 export const CATS = { men: 'Men', women: 'Women', mixed: 'Mixed' };
 // Category and day can be blank until a team's details are filled in: show a dash, not "undefined".
 Object.defineProperty(CATS, 'null', { value: '—', enumerable: false });

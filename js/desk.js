@@ -22,7 +22,7 @@ async function boot() {
   app.classList.remove('narrow');
   watchSession();
   // Desk volunteers (station DESK) show as on duty while this page is open.
-  if (me.station === 'DESK') { const duty = () => sb.rpc('go_on_duty').then(() => {}); duty(); setInterval(duty, 60000); }
+  if (me.role === 'volunteer') { const duty = () => sb.rpc('go_on_duty').then(() => {}); duty(); setInterval(duty, 60000); }
   await syncClock();
   store = createStore({ onChange: render, withProfiles: false, extra: ['event_config'] });
   await store.loadAll().catch((e) => toast(errMsg(e), true));
