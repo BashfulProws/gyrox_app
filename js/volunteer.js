@@ -4,6 +4,7 @@ import {
 } from './core.js';
 import { laneOf, hhmm } from './sched.js';
 import { postPlan, closedPosts, onDuty } from './alloc.js';
+import { postClear } from './rotation.js';
 
 const app = $('#app');
 const bar = $('#bar');
@@ -24,7 +25,7 @@ async function boot() {
   if (!me) { bar.innerHTML = brandBar(); loginForm(app, boot); return; }
   if (!me.active) { app.innerHTML = `<div class="panel"><h2 class="display">Account inactive</h2><p class="muted">Ask an admin to activate your account.</p><button id="so">Sign out</button></div>`; $('#so').onclick = signOut; return; }
   await syncClock();
-  store = createStore({ onChange: render, extra: ['event_config', 'station_presence'] });
+  store = createStore({ onChange: render, extra: ['event_config', 'station_presence', 'rotations'] });
   await store.loadAll().catch((e) => toast(errMsg(e), true));
   if (post) await ensureSignedIn(post);
   render();
@@ -184,7 +185,7 @@ function render() {
   // instead of repeating it in a separate "Team found" card.
   const focusHere = !!focus && here.includes(focus);
   const lists = $('#lists');
-  lists.innerHTML = `${incomingHtml(views, t)}
+  lists.innerHTML = `${rotationHtml(views, t)}${incomingHtml(views, t)}
     ${focus && !focusHere ? `<div class="label" style="margin:4px 0 8px">Team found</div>${card(focus, true)}` : ''}
     <div class="label" style="margin:18px 0 8px">On ${post} now · ${here.length}</div>
     ${here.length ? here.map((v) => card(v, focusHere && v.team.id === focus.team.id)).join('') : `<div class="empty">No team on ${post}. Find the team by name above to start one.</div>`}
@@ -192,6 +193,7 @@ function render() {
     ${coming.length ? coming.filter((v) => v !== focus).map((v) => mini(v)).join('') : '<div class="empty">Nobody on the way yet.</div>'}
     ${recent.length || finishedHere.length ? `<div class="label" style="margin:18px 0 8px">Left ${post} recently</div>${[...recent, ...finishedHere].filter((v) => v !== focus).map((v) => mini(v)).join('')}` : ''}
   `;
+  bindRotation();
   $$('[data-open]', lists).forEach((b) => b.addEventListener('click', () => { focusId = b.dataset.open; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
   $$('[data-act]', lists).forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b.dataset.code, b.dataset.seg, b.dataset.post)));
   $$('[data-goto]', lists).forEach((b) => b.addEventListener('click', () => { focusId = b.dataset.team; setPost(b.dataset.goto, true); }));
@@ -454,7 +456,7 @@ function renderSimple(views, here, coming, t) {
   }
   fillPicker(views, coming, here);
 
-  $('#smain').innerHTML = incomingHtml(views, t, main?.team.id) + (main ? bigCard(main, t) : `<div class="s-card idle"><div class="s-state">Waiting for a team</div>
+  $('#smain').innerHTML = rotationHtml(views, t) + incomingHtml(views, t, main?.team.id) + (main ? bigCard(main, t) : `<div class="s-card idle"><div class="s-state">Waiting for a team</div>
     <p class="mono muted" style="margin:8px 0 0">The next team for ${post} will show here by itself. You can also find a team by name below.</p></div>`);
 
   const others = here.filter((v) => v !== main);
@@ -476,6 +478,7 @@ function renderSimple(views, here, coming, t) {
   $$('[data-open]', app).forEach((b) => b.addEventListener('click', () => { focusId = b.dataset.open; doneId = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
   $$('[data-act]', app).forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b.dataset.code, b.dataset.seg, b.dataset.post)));
   $$('[data-lanereq]', app).forEach((b) => b.addEventListener('click', () => laneRequest(b.dataset.lanereq)));
+  bindRotation();
   $$('[data-goto]', app).forEach((b) => b.addEventListener('click', () => { focusId = b.dataset.team; doneId = null; setPost(b.dataset.goto, true); }));
   $('[data-next]', app)?.addEventListener('click', () => { focusId = null; doneId = null; render(); });
   tick();
@@ -618,4 +621,43 @@ async function reportIssue() {
     p_title: `${post}: ${r.k}`, p_body: `${r.d || ''}${r.d ? ' · ' : ''}from ${presence?.name || me.full_name || me.username}` });
   if (error) return toast(errMsg(error), true);
   toast('Sent. The admin gets an alarm.');
+}
+
+// ---------------------------------------------------------------------------
+// Rotation: "Your new posting" banner. The move button unlocks only when this
+// post has no team on it and none confirmed on the way.
+// ---------------------------------------------------------------------------
+let rotSeen = null;
+function myMove() {
+  if (!presence) return null;
+  return [...(store.rotations?.values() || [])].find((r) => r.status === 'approved' && r.from_post === post && r.name === presence.name) || null;
+}
+function rotationHtml(views, t) {
+  const m = myMove();
+  if (!m) return '';
+  if (rotSeen !== m.id) { rotSeen = m.id; alertMe('high'); }
+  const clear = postClear(store, post, views, t);
+  const pl = postPlan(store, post, views, t);
+  const busyWith = pl.here[0]?.team.name || pl.expected.find((x) => x.confirmed)?.v.team.name;
+  return `<div class="v-alert changed">
+    <div class="label amber">Rotation · round ${m.round}</div>
+    <div class="big">Your new posting: ${esc(m.to_post)}</div>
+    <div class="mono" style="font-size:13px;margin:4px 0 10px">${esc(m.swap_with || 'Another volunteer')} takes over ${esc(post)}. ${clear ? 'Your post is clear: move now.' : `Finish with ${esc(busyWith || 'the current team')} first. The button unlocks when ${esc(post)} has no team on it or on the way.`}</div>
+    <button class="${clear ? 'primary' : 'ghost'} big" data-rotmove="${m.id}" ${clear ? '' : 'disabled'} style="width:100%">${clear ? `Move now → ${esc(m.to_post)}` : 'Waiting for a clear post'}</button></div>`;
+}
+function bindRotation() {
+  $$('[data-rotmove]', app).forEach((b) => b.addEventListener('click', async () => {
+    const m = store.rotations.get(b.dataset.rotmove);
+    if (!m || !presence) return;
+    if (!postClear(store, post, store.views(now()), now())) { toast(`${post} is not clear yet`, true); return; }
+    b.disabled = true;
+    const { data, error } = await sb.rpc('rotation_move', { p_id: m.id, p_presence: presence.id });
+    if (error) { toast(errMsg(error), true); b.disabled = false; return; }
+    savePresence({ id: data, post: m.to_post, name: presence.name });
+    post = m.to_post; localStorage.setItem('gyrox.post', post); focusId = null;
+    app.dataset.shell = '';
+    toast(`You are now at ${post}`);
+    await store.loadAll().catch(() => {});
+    render(); window.scrollTo({ top: 0 });
+  }));
 }

@@ -8,6 +8,7 @@ import { cfgOf, deskState, hhmm, todayDay } from './sched.js';
 import { allPlans, onDuty, staleDuty, closedPosts } from './alloc.js';
 import { setClosed } from './notify.js';
 import { autoplayState, toggleAutoplay } from './autoplay.js';
+import { rotationPanelHtml, bindRotationPanel } from './rotation.js';
 
 const MIN = 60000;
 let ctx = null;
@@ -141,6 +142,8 @@ export function renderControl(pane, c) {
       ${POSTS.filter((p) => !closed.has(p) && !onDuty(store, p, t).length).length ? `<div class="mono amber" style="font-size:12px;margin-top:6px">No volunteer at: ${POSTS.filter((p) => !closed.has(p) && !onDuty(store, p, t).length).join(', ')}</div>` : ''}
     </div>
 
+    ${rotationPanelHtml(store)}
+
     <div class="panel plain scroll-x"><div class="row between"><h3 class="display">All teams · timings · ${tv.length}</h3>
       <div class="seg-ctl">${[['all', 'All'], ['notstarted', 'Yet to start'], ['racing', 'Racing'], ['paused', 'Paused'], ['finished', 'Finished'], ['noshow', 'No-show'], ['dq', 'DQ']].map(([k, l]) => `<button data-tf="${k}" class="${tFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div></div>
       <table style="margin-top:8px;font-size:13px"><thead><tr><th>Team</th><th>Day</th><th>Report</th><th>Arrived</th><th>Start</th>${SEQS.map((s) => `<th class="num">${s.short}</th>`).join('')}<th class="num">Paused</th><th class="num">Pen.</th><th>Finish</th><th class="num">Total</th><th>Status</th></tr></thead><tbody>
@@ -194,5 +197,6 @@ export function renderControl(pane, c) {
     saveCfg({ sim_day: e.target.day.value, sim_start: e.target.start.value || null, sim_date: iso }, 'Saved');
   });
   $('#autoplay', pane)?.addEventListener('click', () => toggleAutoplay(ctx));
+  if ($('#rotp', pane)) bindRotationPanel($('#rotp', pane), ctx);
   void todayDay; void fmtClock;
 }
