@@ -20,7 +20,8 @@ async function form() {
     e.preventDefault();
     const k = $('#c').value.trim().toLowerCase();
     if (!k) return;
-    const hit = names.find((n) => n.name.trim().toLowerCase() === k) || (() => { const p = names.filter((n) => n.name.toLowerCase().includes(k)); return p.length === 1 ? p[0] : null; })();
+    const raw = $('#c').value.trim();
+    const hit = names.find((n) => n.name.trim() === raw) || (names.filter((n) => n.name.trim().toLowerCase() === k).length === 1 && names.find((n) => n.name.trim().toLowerCase() === k)) || (() => { const p = names.filter((n) => n.name.toLowerCase().includes(k)); return p.length === 1 ? p[0] : null; })();
     if (!hit) { app.querySelector('.err')?.remove(); app.insertAdjacentHTML('beforeend', `<p class="red mono err">No single team matches "${esc($('#c').value)}". Pick it from the list.</p>`); return; }
     code = hit.code; load(true);
   });

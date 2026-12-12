@@ -244,15 +244,11 @@ export function renderRace(pane, c) {
       <td><b>${esc(v.team.name)}</b><div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
       <td>${CATS[v.team.category]}</td>
       <td class="mono">${v.team.report_at ? hhmm(ts(v.team.report_at)) : '—'}</td>
-      <td><label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" data-arr="${v.team.id}" ${v.team.arrived_at ? 'checked' : ''} ${v.raceStart ? 'disabled' : ''} style="width:22px;height:22px">
-        <span class="mono muted" style="font-size:11px">${v.team.arrived_at ? hhmm(ts(v.team.arrived_at)) : ''}</span></label></td>
+      <td class="mono">${v.team.arrived_at ? `<span class="lime">✓</span> <span class="muted" style="font-size:11px">${hhmm(ts(v.team.arrived_at))}</span>` : '<span class="muted">—</span>'}</td>
       <td><span class="chip ${col}">${lbl}${lane && ['released', 'racing'].includes(s) ? ' · ' + lane : ''}</span>
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
         ${s === 'racing' ? `<span class="mono lime" data-tid="${v.team.id}" data-k="parent"></span>` : ''}</td>
       <td class="num" style="white-space:nowrap">
-        ${s === 'warming' ? `<button class="sm ghost" data-ready="${v.team.id}">Ready now</button>` : ''}
-        ${['expected', 'late', 'warming', 'ready'].includes(s) ? `<button class="sm ghost" data-noshow="${v.team.id}">No-show</button>` : ''}
-        ${s === 'noshow' ? `<button class="sm ghost" data-unnoshow="${v.team.id}">Undo no-show</button>` : ''}
         ${rcDay === '—' ? `<button class="sm" data-setday="${v.team.id}" data-d="1">Day 1</button><button class="sm" data-setday="${v.team.id}" data-d="2">Day 2</button>` : ''}
         <button class="sm ghost" data-edit="${v.team.id}">…</button></td></tr>`;
   }).join('');
@@ -277,9 +273,9 @@ export function renderRace(pane, c) {
     ${outboxHtml}
     ${nextHtml}
     <div class="panel plain scroll-x">
-      <div class="row between"><h3 class="display">Arrival desk · ${rcDay === '—' ? 'teams without a day' : 'Day ' + rcDay}</h3>
+      <div class="row between"><h3 class="display">Teams · ${rcDay === '—' ? 'without a day' : 'Day ' + rcDay}</h3>
         ${rcDay !== '—' ? `<button class="sm" id="plan">Plan report times (pairs every ${cfg.pair_every_min} min from ${esc(cfg.start_time)})</button>` : ''}</div>
-      <p class="muted mono" style="font-size:12px">Tick a team when it reaches the desk. It turns Ready after ${cfg.warmup_min} min of warm-up, then the desk sends it to the lane that is clear all the way round. Lane is fixed for the whole race.</p>
+      <p class="muted mono" style="font-size:12px">Arrivals are ticked on the <a href="desk.html" target="_blank">Registration desk page ↗</a> (any volunteer login). Teams turn Ready after ${cfg.warmup_min} min of warm-up; Race control sends them to the lane that is clear all the way round. Lane is fixed for the whole race.</p>
       <table style="margin-top:8px"><thead><tr><th>Q#</th><th>Team</th><th>Cat</th><th>Report</th><th>Arrived</th><th>Status</th><th></th></tr></thead>
         <tbody>${rows || '<tr><td colspan="7" class="empty">No teams here. Set a day for teams in the “No day yet” list or in Teams.</td></tr>'}</tbody></table>
       ${settings}
@@ -319,10 +315,6 @@ export function renderRace(pane, c) {
     if (r) release(v, r.lane);
   }));
   $$('[data-unrel]', pane).forEach((b) => b.addEventListener('click', () => upd('teams', { called_at: null, lane: null }, { id: b.dataset.unrel }, 'Undone')));
-  $$('[data-arr]', pane).forEach((b) => b.addEventListener('change', () => upd('teams', b.checked ? { arrived_at: iso(now()), no_show: false } : { arrived_at: null, ready_at: null }, { id: b.dataset.arr }, b.checked ? 'Arrived ✓' : 'Arrival cleared')));
-  $$('[data-ready]', pane).forEach((b) => b.addEventListener('click', () => upd('teams', { ready_at: iso(now()) }, { id: b.dataset.ready }, 'Ready')));
-  $$('[data-noshow]', pane).forEach((b) => b.addEventListener('click', () => { if (confirm('Mark this team as a no-show?')) upd('teams', { no_show: true, called_at: null, lane: null }, { id: b.dataset.noshow }, 'Marked no-show'); }));
-  $$('[data-unnoshow]', pane).forEach((b) => b.addEventListener('click', () => upd('teams', { no_show: false }, { id: b.dataset.unnoshow }, 'No-show cleared')));
   $$('[data-setday]', pane).forEach((b) => b.addEventListener('click', () => upd('teams', { day: +b.dataset.d }, { id: b.dataset.setday }, `Moved to Day ${b.dataset.d}`)));
   $$('[data-edit]', pane).forEach((b) => b.addEventListener('click', () => ctx.openTeam(b.dataset.edit)));
   $('#plan', pane)?.addEventListener('click', () => planDay(views, cfg));

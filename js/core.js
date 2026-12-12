@@ -186,7 +186,11 @@ export function createStore({ onChange, withProfiles = true, extra = [] } = {}) 
   st.teamByName = (q) => {
     const k = q.trim().toLowerCase(); if (!k) return null;
     const all = [...st.teams.values()];
-    const hit = all.find((t) => t.name.trim().toLowerCase() === k);
+    const exact = all.find((t) => t.name.trim() === q.trim());
+    if (exact) return exact;
+    const same = all.filter((t) => t.name.trim().toLowerCase() === k);
+    if (same.length > 1) return null;
+    const hit = same[0];
     if (hit) return hit;
     const part = all.filter((t) => t.name.toLowerCase().includes(k));
     return part.length === 1 ? part[0] : null;
