@@ -1,4 +1,4 @@
-// Registration desk: tick teams in as they reach the MPH desk. Any staff login.
+// Registration desk: tick teams in as they reach the MPH desk. Admin, or the login allotted to DESK.
 import { sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, $, $$, esc, toast, errMsg, brandBar, prompt2, watchSession } from './core.js';
 import { cfgOf, deskState, hhmm, todayDay } from './sched.js';
 import { lateTag } from './racecontrol.js';
@@ -18,11 +18,16 @@ const STATE = {
 async function boot() {
   if (!configured) { app.innerHTML = notConfiguredHtml(); return; }
   me = await getProfile();
-  if (!me) { bar.innerHTML = brandBar(); app.classList.add('narrow'); loginForm(app, boot, { title: 'Registration desk sign in' }); return; }
+  // One sign-in page for everyone (volunteer.html). This page is only for the admin and the login
+  // the admin allotted to DESK; anyone else goes to the volunteer page.
+  if (!me || (me.role !== 'admin' && me.station !== 'DESK')) { location.replace('volunteer.html'); return; }
   app.classList.remove('narrow');
   watchSession();
-  // Desk volunteers (station DESK) show as on duty while this page is open.
-  if (me.role === 'volunteer') { const duty = () => sb.rpc('go_on_duty').then(() => {}); duty(); setInterval(duty, 60000); }
+  // The desk login shows as on duty while this page is open; if the admin moves it, leave the desk.
+  if (me.role === 'volunteer') {
+    const duty = async () => { const { data } = await sb.rpc('go_on_duty'); if (data && data.post !== 'DESK') location.replace('volunteer.html'); };
+    duty(); setInterval(duty, 8000);
+  }
   await syncClock();
   store = createStore({ onChange: render, withProfiles: false, extra: ['event_config'] });
   await store.loadAll().catch((e) => toast(errMsg(e), true));
