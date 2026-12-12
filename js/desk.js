@@ -1,12 +1,12 @@
 // Registration desk: tick teams in as they reach the MPH desk. Any staff login.
-import { sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, CATS, $, $$, esc, toast, errMsg, brandBar } from './core.js';
+import { sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, CATS, $, $$, esc, toast, errMsg, brandBar, prompt2 } from './core.js';
 import { cfgOf, deskState, hhmm, todayDay } from './sched.js';
 
 const app = $('#app');
 const bar = $('#bar');
 let store = null;
 let me = null;
-let day = localStorage.getItem('gyrox.desk.day') || null;
+let day = localStorage.getItem('gyrox.desk.day') || 'all';
 let filter = '';
 const MIN = 60000;
 const STATE = {
@@ -37,21 +37,24 @@ function render() {
   if (!store) return;
   const cfg = cfgOf(store);
   const t = now();
-  if (!day) day = todayDay(cfg, t) || '1';
+  if (!day) day = 'all';
   bar.innerHTML = brandBar(`<span class="conn ${store.connected ? 'ok' : ''}"></span><span class="chip lime">Desk</span>
     ${me.role === 'admin' ? '<a class="chip" href="admin.html">Admin</a>' : ''}
     <button class="chip" id="so" style="padding:6px 10px"><span class="wide-only">${esc(me.full_name || me.username)} · </span>Sign out</button>`);
   $('#so').onclick = signOut;
   const f = filter.trim().toLowerCase();
-  const views = store.views(t)
-    .filter((v) => (day === '—' ? v.team.day == null : String(v.team.day) === day))
+  const all = store.views(t);
+  const inDay = (v, d) => d === 'all' || (d === '—' ? v.team.day == null : String(v.team.day) === d);
+  const views = all
+    .filter((v) => f || inDay(v, day)) // a search looks through every team
     .filter((v) => !f || v.team.name.toLowerCase().includes(f) || (v.team.members || '').toLowerCase().includes(f))
     .sort((a, b) => (new Date(a.team.report_at || 0) - new Date(b.team.report_at || 0)) || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9));
   const count = (s) => views.filter((v) => deskState(v, t, cfg) === s).length;
   const hadFocus = document.activeElement?.id === 'q';
   app.innerHTML = `
     <div class="row between" style="margin-bottom:12px">
-      <div class="seg-ctl">${['1', '2', '—'].map((d) => `<button data-day="${d}" class="${day === d ? 'active' : ''}">${d === '—' ? 'No day yet' : 'Day ' + d}</button>`).join('')}</div>
+      <div class="seg-ctl">${['all', '1', '2', '—'].map((d) => `<button data-day="${d}" class="${day === d ? 'active' : ''}">${d === 'all' ? 'All' : d === '—' ? 'No day' : 'Day ' + d} <span class="muted">${all.filter((v) => inDay(v, d)).length}</span></button>`).join('')}</div>
+      ${me.role === 'admin' ? '<button class="sm" id="addt">+ Add team</button>' : ''}
       <div class="row mono" style="font-size:12px">${['expected', 'late', 'warming', 'ready', 'racing'].map((s) => `<span class="chip ${STATE[s][1]}">${count(s)} ${STATE[s][0].toLowerCase()}</span>`).join('')}</div>
     </div>
     <input id="q" placeholder="Search team or player name" value="${esc(filter)}" style="margin-bottom:12px;font-size:18px">
@@ -74,6 +77,7 @@ function render() {
       }).join('') || '<tr><td colspan="5" class="empty">No teams here.</td></tr>'}</tbody></table></div>
     <p class="muted mono" style="font-size:12px">Tick a team when it reaches the desk. It turns Ready after ${cfg.warmup_min} min (or tap Ready now). Race control then sends Ready teams to their start lane.</p>`;
   $$('[data-day]').forEach((b) => b.addEventListener('click', () => { day = b.dataset.day; localStorage.setItem('gyrox.desk.day', day); render(); }));
+  $('#addt')?.addEventListener('click', addTeam);
   const q = $('#q');
   q.addEventListener('input', () => { filter = q.value; clearTimeout(render.t); render.t = setTimeout(render, 250); });
   if (hadFocus) { q.focus(); q.setSelectionRange(99, 99); }
@@ -85,3 +89,18 @@ function render() {
 
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); });
 boot();
+
+async function addTeam() {
+  const r = await prompt2({ title: 'Add a team', submit: 'Add team', fields: [
+    { name: 'name', label: 'Team name' },
+    { name: 'members', label: 'Players (comma separated)', required: false },
+    { name: 'day', label: 'Day', type: 'select', value: ['1', '2'].includes(day) ? day : '', options: [['', 'No day yet'], ['1', 'Day 1'], ['2', 'Day 2']] },
+  ] });
+  if (!r || !r.name.trim()) return;
+  const name = r.name.trim();
+  if ([...store.teams.values()].some((x) => x.name.trim().toLowerCase() === name.toLowerCase()) && !confirm(`A team called "${name}" already exists. Add another?`)) return;
+  const maxQ = Math.max(0, ...[...store.teams.values()].map((x) => x.queue_no || 0));
+  const { error } = await sb.from('teams').insert({ name, members: r.members.trim(), day: r.day ? +r.day : null, queue_no: maxQ + 1 });
+  if (error) return toast(errMsg(error), true);
+  toast(`${name} added`); store.loadAll();
+}
