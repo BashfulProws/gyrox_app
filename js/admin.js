@@ -48,7 +48,8 @@ function renderBar() {
   $('#so').onclick = signOut;
 }
 
-const TABS = [['control', 'Control centre'], ['alerts', 'Alerts'], ['race', 'Race control'], ['queue', 'Course'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['proj', 'Projector'], ['staff', 'Volunteers'], ['audit', 'Audit log']];
+// Live work first; setup and testing last. (The old Course tab duplicated the station map in Control centre.)
+const TABS = [['control', 'Control centre'], ['alerts', 'Alerts'], ['race', 'Race control'], ['staff', 'Volunteers'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['proj', 'Projector'], ['audit', 'Audit log'], ['settings', 'Test & reset']];
 
 // Live updates re-draw the page every few seconds. Carry over anything the admin has typed or
 // picked but not saved yet (e.g. the Category dropdown in "Register a team"), so it is not reset.
@@ -95,7 +96,7 @@ function render() {
   if ($('#alertbar')) bindAlertBar($('#alertbar'));
   $$('[data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; localStorage.setItem('gyrox.admin.tab', tab); render(); }));
   const pane = $('#pane');
-  ({ control: (p) => renderControl(p, { store, me, render, openTeam }), alerts: renderAlerts, race: (p) => renderRace(p, { store, me, render, openTeam }), queue: renderQueue, teams: renderTeams, results: renderResults, proj: (p) => renderProjector(p, { store }), staff: renderStaff, audit: renderAudit })[tab](pane);
+  ({ control: (p) => renderControl(p, { store, me, render, openTeam }), alerts: renderAlerts, race: (p) => renderRace(p, { store, me, render, openTeam }), queue: renderQueue, teams: renderTeams, results: renderResults, proj: (p) => renderProjector(p, { store }), staff: renderStaff, audit: renderAudit, settings: (p) => renderControl(p, { store, me, render, openTeam }, 'settings') })[tab](pane);
   kept();
   refreshTeamModal();
   tick();
@@ -506,6 +507,8 @@ function renderStaff(pane) {
   const counts = {};
   for (const s of store.segments.values()) { counts[s.started_by] = (counts[s.started_by] || 0) + 1; }
   pane.innerHTML = `
+    <div id="onduty"></div>
+    <h3 class="display" style="margin:18px 0 8px">Volunteer logins</h3>
     <div class="panel" data-keep>
       <h3 class="display">Add a volunteer login</h3>
       <p class="muted mono" style="font-size:12px">Volunteers sign in with username + password. No email needed. Share the login in person.</p>
@@ -517,7 +520,6 @@ function renderStaff(pane) {
         <button class="primary">Create</button>
       </form>
     </div>
-    <p class="muted mono" style="font-size:12px">Who is at which post right now (sign-ins and handovers): Control centre → Volunteers on duty.</p>
     <div class="panel plain scroll-x" data-keep><table>
       <thead><tr><th>Username</th><th>Assigned to (edit, then tap away)</th><th>Role</th><th>Status</th><th class="num">Starts logged</th><th></th></tr></thead>
       <tbody>${staff.map((p) => `<tr data-user="${p.id}"><td class="mono">@${esc(p.username)}</td><td><input data-name value="${esc(p.full_name)}" placeholder="Volunteer's name" style="padding:6px;min-width:160px"></td>
@@ -525,6 +527,7 @@ function renderStaff(pane) {
         <td>${p.active ? '<span class="chip lime">Active</span>' : '<span class="chip red">Blocked</span>'}</td><td class="num">${counts[p.id] || 0}</td>
         <td class="num">${p.id === me.id ? '<span class="muted">you</span>' : `<button class="sm ghost" data-pw>Reset password</button> <button class="sm ghost" data-toggle>${p.active ? 'Block' : 'Unblock'}</button>`}</td></tr>`).join('')}</tbody>
     </table></div>`;
+  renderControl($('#onduty', pane), { store, me, render, openTeam }, 'duty');
   $('#addu').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));

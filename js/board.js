@@ -210,15 +210,20 @@ function initMedia() {
   box.innerHTML = `<div class="b-vid show-loop" id="bvid">
     <video id="loopv" src="${LOOP_SRC}" autoplay muted playsinline></video>
     <div id="ytwrap"><div id="ytp"></div></div>
-    ${isPublic ? '' : '<button id="snd" class="b-snd">Click anywhere for music</button>'}</div>`;
+    ${isPublic ? '' : '<button id="snd" class="b-snd">Click anywhere to start the music</button><div id="bnp" class="b-np"></div>'}</div>`;
   // Auto: the GYROX loop plays once, then the music video for clip_sec, then the loop again.
   $('#loopv').addEventListener('ended', () => {
-    const has = (bs.playlist || []).length > 0 && ytReady && !isPublic;
+    const has = (bs.playlist || []).length > 0 && ytReady && !isPublic && status === 'playing';
     if (has && bs.mode === 'auto') { clipUntil = Date.now() + Math.max(5, +bs.clip_sec || 30) * 1000; phaseTick(); }
     else restartLoop();
   });
   if (isPublic) return;
-  const go = () => { gesture = true; $('#snd')?.remove(); applyBoard(); };
+  // Browsers only allow sound after one click or key press on the page.
+  const go = () => {
+    gesture = true; $('#snd')?.remove();
+    try { if (bs.playing && (bs.playlist || []).length) yt?.playVideo(); } catch { /* ignore */ }
+    applyBoard();
+  };
   document.addEventListener('click', go, { once: true });
   document.addEventListener('keydown', go, { once: true });
   window.onYouTubeIframeAPIReady = () => {
@@ -227,18 +232,54 @@ function initMedia() {
       playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1 },
       events: {
         onReady: () => { ytReady = true; applyBoard(); },
-        onStateChange: (e) => { ytState = e.data; if (e.data === 0) trackEnded(); reportNow(); },
-        onError: () => trackEnded(),
+        onStateChange: (e) => {
+          ytState = e.data;
+          if (e.data === 1) { errRun = 0; setStatus('playing'); }
+          if (e.data === 0) trackEnded();
+          reportNow();
+        },
+        onError: (e) => onYtError(e.data),
       },
     });
   };
   const sc = document.createElement('script');
   sc.src = 'https://www.youtube.com/iframe_api';
+  sc.onerror = () => setStatus('no_youtube');
   document.head.append(sc);
   setInterval(phaseTick, 1000);
+  setInterval(watchdog, 2000);
+}
+
+// Music status shown on the board and sent to the admin:
+// waiting · loading · playing · paused · needs_click · blocked · list_failed · no_list · no_youtube
+let status = 'waiting', statusInfo = '', loadAt = 0, errRun = 0, lastPlayReq = null;
+function setStatus(st, info = '') {
+  status = st; statusInfo = info;
+  const el = $('#bnp');
+  if (el) {
+    let title = '';
+    try { title = yt?.getVideoData?.()?.title || ''; } catch { /* ignore */ }
+    const txt = { playing: `♪ ${title || 'Music playing'}`, loading: '♪ Loading music…', paused: '♪ Music paused', needs_click: '♪ Click once on this screen to start the music', needs_click_player: '♪ Click the video once to start the music',
+      blocked: '♪ This video cannot be played here (skipping)', list_failed: '♪ YouTube refused this playlist: add another link', no_list: '', waiting: '', no_youtube: '♪ YouTube could not load (no internet?)' }[st] || '';
+    el.textContent = txt; el.className = 'b-np' + (st === 'playing' ? '' : ' warn') + (txt ? '' : ' off');
+  }
+  reportNow();
 }
 
 function readBs() { return { ...BS, ...(store?.board_state?.get(1)?.state || {}) }; }
+
+function loadItem(idx) {
+  const list = bs.playlist || [];
+  const e = ytParse(list[idx]?.url || '');
+  ytKey = `${idx}|${list[idx]?.url}|${bs.play_req || 0}`;
+  errRun = 0; loadAt = Date.now();
+  if (!e) { setStatus('blocked', 'not a YouTube link'); return; }
+  setStatus('loading');
+  if (e.list) yt.loadPlaylist({ list: e.list, listType: 'playlist', index: 0 });
+  else yt.loadVideoById(e.video);
+  wantedList = !!e.list; wantedVideo = e.video || null;
+}
+let wantedList = false, wantedVideo = null;
 
 function applyBoard() {
   if (isPublic || !store?.board_state) return;
@@ -246,33 +287,71 @@ function applyBoard() {
   phaseTick();
   if (!ytReady) return;
   const list = bs.playlist || [];
-  if (!list.length) { if (ytState === 1) yt.pauseVideo(); return; }
+  if (!list.length) { if (ytState === 1) yt.pauseVideo(); setStatus('no_list'); return; }
   const idx = ((bs.idx % list.length) + list.length) % list.length;
-  const e = ytParse(list[idx].url);
-  const key = `${idx}|${list[idx].url}`;
-  if (key !== ytKey && e) {
-    ytKey = key;
-    if (e.list && !e.video) yt.loadPlaylist({ list: e.list, listType: 'playlist' });
-    else if (e.list) yt.loadPlaylist({ list: e.list, listType: 'playlist' });
-    else yt.loadVideoById(e.video);
-  }
+  const key = `${idx}|${list[idx].url}|${bs.play_req || 0}`;
+  if (key !== ytKey) loadItem(idx);
   if (gesture && !bs.muted) { yt.unMute(); yt.setVolume(Number(bs.volume) || 80); } else yt.mute();
   if (bs.playing && ytState !== 1 && ytState !== 3) yt.playVideo();
-  if (!bs.playing && ytState === 1) yt.pauseVideo();
+  if (!bs.playing && ytState === 1) { yt.pauseVideo(); setStatus('paused'); }
   // Admin pressed "Next song": skip within a YouTube playlist, else move to the next item.
   const sk = Number(bs.skip) || 0;
   if (lastSkip === null) lastSkip = sk;
   else if (sk !== lastSkip) { lastSkip = sk; skipSong(); }
 }
 let lastSkip = null;
+
+// Checks every 2 s what YouTube is really doing, so the admin never sees "playing" when it is not.
+function watchdog() {
+  if (!ytReady || isPublic || !(bs.playlist || []).length) return;
+  if (!bs.playing) { if (status !== 'paused') setStatus('paused'); return; }
+  if (ytState === 1) { setStatus('playing'); return; } // also refreshes the song title
+  const since = Date.now() - loadAt;
+  // A YouTube playlist that never loads (YouTube refuses some lists in embedded players).
+  if (wantedList && since > 7000) {
+    let n = 0;
+    try { n = (yt.getPlaylist?.() || []).length; } catch { /* ignore */ }
+    if (!n) {
+      if (wantedVideo) { wantedList = false; yt.loadVideoById(wantedVideo); loadAt = Date.now(); return; }
+      setStatus('list_failed'); nextItem(); return;
+    }
+  }
+  // Loaded but not moving: the browser blocked autoplay until someone clicks.
+  if (since > 6000 && (ytState === -1 || ytState === 5 || ytState === 2)) {
+    if (!gesture) setStatus('needs_click');
+    else {
+      try { yt.playVideo(); } catch { /* ignore */ }
+      // Still stuck after a click on the page: show the YouTube player itself so one click on it starts it.
+      if (since > 12000) setStatus('needs_click_player');
+    }
+  }
+}
+
+// A video the owner does not allow on other sites (101/150), removed (100) or broken (2/5/153).
+function onYtError(code) {
+  errRun++;
+  setStatus('blocked', String(code));
+  let inList = false;
+  try { inList = (yt.getPlaylist?.() || []).length > 1; } catch { /* ignore */ }
+  if (inList && errRun < 25) { setTimeout(() => { try { yt.nextVideo(); loadAt = Date.now(); } catch { /* ignore */ } }, 400); return; }
+  nextItem();
+}
+
+function nextItem() {
+  const list = bs.playlist || [];
+  if (list.length < 2) return; // nothing else to try: status stays visible for the admin
+  const next = { ...readBs(), idx: (bs.idx + 1) % list.length };
+  sb.from('board_state').update({ state: next, updated_at: new Date().toISOString() }).eq('id', 1).then(() => store.loadAll());
+}
+
 function skipSong() {
   const list = bs.playlist || [];
   if (bs.mode === 'auto') { clipUntil = Date.now() + Math.max(5, +bs.clip_sec || 30) * 1000; phaseTick(); }
   try {
     const pl = yt.getPlaylist?.();
-    if (pl && pl.length > 1) { yt.nextVideo(); return; } // YouTube wraps to the start at the end
+    if (pl && pl.length > 1) { yt.nextVideo(); loadAt = Date.now(); return; } // YouTube wraps to the start at the end
   } catch { /* ignore */ }
-  if (list.length > 1) trackEnded(); else { try { yt.seekTo(0); yt.playVideo(); } catch { /* ignore */ } }
+  if (list.length > 1) nextItem(); else { try { yt.seekTo(0); yt.playVideo(); } catch { /* ignore */ } }
 }
 
 // At the end of a video (or a whole YouTube playlist), move to the next item.
@@ -284,14 +363,14 @@ function trackEnded() {
     if (pl && pl.length && yt.getPlaylistIndex() < pl.length - 1) return; // YouTube moves on by itself
   } catch { /* ignore */ }
   if (list.length === 1) { ytKey = ''; applyBoard(); return; }
-  const next = { ...readBs(), idx: (bs.idx + 1) % list.length };
-  sb.from('board_state').update({ state: next, updated_at: new Date().toISOString() }).eq('id', 1).then(() => store.loadAll());
+  nextItem();
 }
 
-// Which one is on screen: the GYROX loop or the music video.
+// Which one is on screen: the GYROX loop or the music video (only while music really plays).
 function phaseTick() {
-  const has = (bs.playlist || []).length > 0 && ytReady;
+  const has = (bs.playlist || []).length > 0 && ytReady && status === 'playing';
   let want = 'loop';
+  if (status === 'needs_click_player') want = 'clips';
   if (has && bs.mode === 'clips') want = 'clips';
   else if (has && bs.mode === 'auto' && Date.now() < clipUntil) want = 'clips';
   if (want !== showing) {
@@ -300,6 +379,7 @@ function phaseTick() {
     const v = $('#bvid');
     if (v) { v.classList.toggle('show-loop', want === 'loop'); v.classList.toggle('show-clips', want === 'clips'); }
   }
+  $('#bvid')?.classList.toggle('tap-yt', status === 'needs_click_player');
   reportNow();
 }
 
@@ -310,12 +390,12 @@ function restartLoop() {
   v.play().catch(() => {});
 }
 
-// Tell the admin page what is on screen (and that the projector is on).
+// Tell the admin page what is on screen and what the music is doing (and that the projector is on).
 function reportNow() {
   if (isPublic || !store?.board_state) return;
   let title = '';
   try { title = yt?.getVideoData?.()?.title || ''; } catch { /* ignore */ }
-  const now = { showing, title, playing: ytState === 1, sound: gesture && !bs.muted, idx: bs.idx };
+  const now = { showing, title, playing: ytState === 1, sound: gesture && !bs.muted, idx: bs.idx, status, info: statusInfo, click: gesture };
   const sig = JSON.stringify(now);
   if (sig === lastNow && Date.now() - lastBeat < 20000) return;
   lastNow = sig; lastBeat = Date.now();

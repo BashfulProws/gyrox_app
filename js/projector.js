@@ -14,6 +14,20 @@ function ytOk(u) {
   } catch { return false; }
 }
 
+function musicLine(nw, n) {
+  if (!n) return 'no music (add a YouTube link below)';
+  const st = nw.status || (nw.playing ? 'playing' : 'loading');
+  if (st === 'playing') return `<span class="lime">♪ now playing: <b>${esc(nw.title || '…')}</b></span>`;
+  if (st === 'paused') return 'music paused';
+  if (st === 'loading' || st === 'waiting') return 'loading music…';
+  if (st === 'needs_click') return '<span class="amber">music is ready but needs one click on the projector screen</span>';
+  if (st === 'needs_click_player') return '<span class="amber">the browser still blocks the music: click once on the video itself on the projector screen</span>';
+  if (st === 'blocked') return `<span class="amber">this video can't be played on other sites (YouTube error ${esc(nw.info || '')}), skipping…</span>`;
+  if (st === 'list_failed') return '<span class="red">YouTube refused to load this playlist in the board. Try another playlist link (YouTube refuses some lists, often very long ones) or add single video links.</span>';
+  if (st === 'no_youtube') return '<span class="red">YouTube could not load on the projector PC (internet?)</span>';
+  return esc(st);
+}
+
 export function renderProjector(pane, { store }) {
   const row = store.board_state?.get(1);
   const bs = { ...BS, ...(row?.state || {}) };
@@ -35,8 +49,8 @@ export function renderProjector(pane, { store }) {
       <div class="row between"><h3 class="display">On the projector</h3>
         <span class="chip ${online ? 'lime' : 'red'}">${online ? 'Projector on' : 'Projector not open'}</span></div>
       <p class="mono" style="font-size:14px;margin-top:8px">${online
-        ? `Showing <b>${nw.showing === 'clips' ? 'music video' : 'GYROX loop'}</b>${nw.title ? ` · now playing: <b>${esc(nw.title)}</b>` : ''}${nw.sound ? '' : ' · <span class="amber">sound off: click once on the projector screen</span>'}`
-        : 'Open the board link on the projector PC, signed in as admin, and click once on it to allow sound.'}</p>
+        ? `Showing <b>${nw.showing === 'clips' ? 'music video' : 'GYROX loop'}</b> · ${musicLine(nw, list.length)}${nw.status === 'playing' && !nw.click ? ' · <span class="amber">sound off: click once on the projector screen</span>' : ''}`
+        : 'Waiting for the board: open the board link on the projector PC, signed in as admin, and click once on it to allow sound.'}</p>
       <div class="row" style="margin-top:12px;gap:8px">
         <div class="seg-ctl">${[['auto', 'Auto switch'], ['loop', 'GYROX loop only'], ['clips', 'Music video only']].map(([k, l]) => `<button data-mode="${k}" class="${bs.mode === k ? 'active' : ''}">${l}</button>`).join('')}</div>
       </div>
@@ -89,7 +103,7 @@ export function renderProjector(pane, { store }) {
     save({ playlist: [...list, { url, label: e.target.label.value.trim() }] }, 'Added');
     e.target.reset();
   });
-  $$('[data-playi]', pane).forEach((b) => b.addEventListener('click', () => save({ idx: +b.dataset.playi, playing: true, mode: bs.mode === 'loop' ? 'auto' : bs.mode })));
+  $$('[data-playi]', pane).forEach((b) => b.addEventListener('click', () => { const latest = store.board_state?.get(1)?.state || {}; save({ idx: +b.dataset.playi, playing: true, play_req: (Number(latest.play_req) || 0) + 1, mode: bs.mode === 'loop' ? 'auto' : bs.mode }, 'Sent to the projector'); }));
   $$('[data-del]', pane).forEach((b) => b.addEventListener('click', () => {
     const i = +b.dataset.del;
     const pl = list.filter((_, j) => j !== i);
