@@ -1,4 +1,4 @@
-import { sb, configured, notConfiguredHtml, computeTeam, setOffsetFromServer, now, SEQS, CATS, fmt, fmtClock, $, esc, brandBar, errMsg } from './core.js';
+import { sb, configured, notConfiguredHtml, computeTeam, setOffsetFromServer, now, SEQS, fmt, fmtClock, $, esc, brandBar, errMsg } from './core.js';
 
 const app = $('#app');
 $('#bar').innerHTML = brandBar('<span class="chip">Team view</span>');
@@ -62,7 +62,7 @@ function draw() {
   }).join('');
   app.innerHTML = `
     <div class="panel">
-      <div class="row between"><div><div class="label lime">${CATS[tm.category]} · Day ${tm.day ?? "?"}</div>
+      <div class="row between"><div><div class="label lime">GYROX 26${tm.report_at ? ` · report ${new Date(tm.report_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div>
         <h2 class="display" style="margin-top:6px">${esc(tm.name)}</h2><div class="mono muted" style="font-size:12px;margin-top:4px">${esc(tm.members || '')}</div></div>
 </div>
       <div style="margin-top:12px">${statusLine}</div>

@@ -5,9 +5,9 @@ A mobile web app (installable PWA) on **GitHub Pages**, with **Supabase** for lo
 
 | Page | Who | What |
 |---|---|---|
-| `volunteer.html` | Volunteers / referees (login) | Pick your post (A1–A4, B1–B4, R1–R4), find a team by name, Start / Stop, Pause / Resume (discrepancy), + Penalty, undo a mistaken tap (2 min) |
-| `admin.html` | Health Club admins (login) | **Race control** (arrival ticks, automatic release into the safe lane, schedule drift, WhatsApp approvals), course view, register teams, full edit of every time, pause and penalty, DQ, volunteer logins, leaderboard, CSV export, audit log |
-| `board.html` | Projector (admin login) | Live leaderboard (both days, Day 1/Day 2 tags, category filter) + teams on course |
+| `volunteer.html` | Volunteers / referees (login) | Pick your post (A1–A4, B1–B4, R1–R4) and sign in with your name (shift handover), see the next team coming (proposed / confirmed, with a beep and vibration, and a "Changed" flash), Start / Stop, Pause / Resume, + Penalty, report a problem, ask the admin for a lane switch, undo a mistaken tap (2 min) |
+| `admin.html` | Health Club admins (login) | **Control centre** (simulation mode, station map with who is on each post and who is next, volunteers on duty, all-team timings), **Alerts** (live notifications in 4 tiers with history), **Race control** (arrival ticks, automatic release into the safe lane, schedule drift, WhatsApp approvals), course view, register teams, full edit of every time, pause and penalty, DQ, volunteer logins, leaderboard, CSV export, audit log |
+| `board.html` | Projector (admin login) | One live leaderboard for all teams of both days (no categories) + teams on course |
 | `team.html` | Teams (no login) | Pick your team name, see own splits live |
 
 Setup: see **[SETUP.md](SETUP.md)**.
@@ -32,3 +32,22 @@ Setup: see **[SETUP.md](SETUP.md)**.
 - **Plan report times** sets pairs every 16 min from 6:00 PM by Queue #. If the day runs late, a banner offers to push later report times and tell the group.
 - **WhatsApp.** The page queues group messages (call-ups 45 min before a pair's report time, late notices 5 min after). Each one beeps and waits for **Send to group**. Only approved messages are sent, by `tools/outbox-sender.js` on the admin PC (copy it into the `whatsapp-group` folder, run `node outbox-sender.js --live`; without `--live` it is a dry run). If the sender is off, the page offers Copy text / Open in WhatsApp.
 - Database add-on: `supabase/race_control.sql` (safe to re-run).
+
+## Notifications (admin)
+
+| Tier | What | Behaviour |
+|---|---|---|
+| Critical | Penalty, unexpected pause, DQ, problem reported at a post, lane-switch request, post closed, team due at a closed post, team expected at a post with no volunteer, run overdue | Red banner on every admin tab, repeating alarm until acknowledged |
+| High | Team not arrived (+5 min), team 10+ min late (re-plan options), queue building, "station busy" pause, volunteer sign-out leaving a post empty, volunteer phone not responding, lane switched, no-show | Amber banner + beep, stays until dismissed |
+| Normal | Check-in (with minutes early/late), sent to start, race start, moves to next station, resume, finish, handover, re-plan confirmed | Alerts tab + counter |
+| Info | Station/run done (post free), volunteer signs in, undo, penalty removed | Alerts tab (Everything) |
+
+Database triggers write most of them (nothing is missed while the admin screen is closed); the desk PC screen adds the time-based ones (late teams, queues, uncovered posts, overdue runs). Database add-on: `supabase/final.sql` (safe to re-run).
+
+## Simulation mode
+
+Admin → Control centre → *Turn simulation on*. Uses the real teams; the chosen day runs **today** from the chosen time (real dates are not changed). Every WhatsApp message is blocked in the database and by the sender. *Auto-play* moves teams through posts that have no volunteer signed in (one late team, one pause, one penalty). *Reset simulation* wipes only simulation timings, check-ins, pauses, penalties, notifications, sign-ins and messages; teams, report times and the audit log stay. To go live: Reset, turn simulation off, Projector tab → Live, Race control → turn on auto-release / timed messages.
+
+## Schedule import
+
+Admin → Teams → *Import the schedule*: paste `team name, day, report time[, slot]` per line. Teams are matched by name.

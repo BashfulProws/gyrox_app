@@ -2,8 +2,8 @@
 // RACE CONTROL (admin): arrival desk, smart release into lanes, schedule drift,
 // and the WhatsApp outbox (every message waits for an admin's Send tap).
 // ---------------------------------------------------------------------------
-import { sb, now, CATS, fmt, $, $$, esc, toast, errMsg, prompt2 } from './core.js';
-import { cfgOf, calibrate, chooseLane, deskState, laneOf, plannedReport, plannedStart, todayDay, hhmm, dayStart } from './sched.js';
+import { sb, now, fmt, $, $$, esc, toast, errMsg, prompt2 } from './core.js';
+import { DEFAULT_CFG, cfgOf, calibrate, chooseLane, deskState, laneOf, plannedReport, plannedStart, todayDay, hhmm, dayStart } from './sched.js';
 
 const MIN = 60000;
 let ctx = null;          // { store, me, render, openTeam }
@@ -21,6 +21,16 @@ const STATE = {
   released: ['Sent to start', 'cyan'], racing: ['Racing', 'lime'], finished: ['Finished', 'cyan'], noshow: ['No-show', 'red'], dq: ['DQ', 'red'],
 };
 const iso = (ms) => new Date(ms).toISOString();
+// "+12 min late" / "5 min early" / "on time" for an arrival against its report time.
+export function lateTag(tm, t = null) {
+  if (!tm.report_at) return '';
+  const at = tm.arrived_at ? new Date(tm.arrived_at).getTime() : t;
+  if (at == null) return '';
+  const m = Math.round((at - new Date(tm.report_at).getTime()) / MIN);
+  if (m > 2) return `<span class="red mono" style="font-size:11px">+${m} min late</span>`;
+  if (m < -2) return `<span class="cyan mono" style="font-size:11px">${-m} min early</span>`;
+  return '<span class="lime mono" style="font-size:11px">on time</span>';
+}
 const ts = (x) => (x ? new Date(x).getTime() : null);
 
 function dayViews(store, d, t) {
@@ -242,9 +252,8 @@ export function renderRace(pane, c) {
     return `<tr data-row="${v.team.id}">
       <td class="mono">${v.team.queue_no ?? ''}</td>
       <td><b>${esc(v.team.name)}</b><div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
-      <td>${CATS[v.team.category]}</td>
       <td class="mono">${v.team.report_at ? hhmm(ts(v.team.report_at)) : '—'}</td>
-      <td class="mono">${v.team.arrived_at ? `<span class="lime">✓</span> <span class="muted" style="font-size:11px">${hhmm(ts(v.team.arrived_at))}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="mono">${v.team.arrived_at ? `<span class="lime">✓</span> <span class="muted" style="font-size:11px">${hhmm(ts(v.team.arrived_at))}</span> ${lateTag(v.team)}` : '<span class="muted">—</span>'}</td>
       <td><span class="chip ${col}">${lbl}${lane && ['released', 'racing'].includes(s) ? ' · ' + lane : ''}</span>
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
         ${s === 'racing' ? `<span class="mono lime" data-tid="${v.team.id}" data-k="parent"></span>` : ''}</td>
@@ -276,8 +285,8 @@ export function renderRace(pane, c) {
       <div class="row between"><h3 class="display">Teams · ${rcDay === '—' ? 'without a day' : 'Day ' + rcDay}</h3>
         ${rcDay !== '—' ? `<button class="sm" id="plan">Plan report times (pairs every ${cfg.pair_every_min} min from ${esc(cfg.start_time)})</button>` : ''}</div>
       <p class="muted mono" style="font-size:12px">Arrivals are ticked on the <a href="desk.html" target="_blank">Registration desk page ↗</a> (any volunteer login). Teams turn Ready after ${cfg.warmup_min} min of warm-up; Race control sends them to the lane that is clear all the way round. Lane is fixed for the whole race.</p>
-      <table style="margin-top:8px"><thead><tr><th>Q#</th><th>Team</th><th>Cat</th><th>Report</th><th>Arrived</th><th>Status</th><th></th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="7" class="empty">No teams here. Set a day for teams in the “No day yet” list or in Teams.</td></tr>'}</tbody></table>
+      <table style="margin-top:8px"><thead><tr><th>Q#</th><th>Team</th><th>Report</th><th>Arrived</th><th>Status</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="empty">No teams here. Set a day for teams in the “No day yet” list or in Teams.</td></tr>'}</tbody></table>
       ${settings}
     </div>`;
 
@@ -325,7 +334,10 @@ export function renderRace(pane, c) {
     const f = e.target;
     const n = {};
     for (const k of ['pair_every_min', 'first_start_after_min', 'warmup_min', 'call_before_min', 'late_after_min', 'min_gap_sec', 'walkup_sec']) n[k] = Number(f[k].value);
-    const next = { ...cfg, ...n, start_time: f.start_time.value, group_name: f.group_name.value.trim(), day_dates: { 1: f.d1.value, 2: f.d2.value },
+    const raw = ctx.store.event_config?.get(1)?.cfg || {};
+    const sim = !!cfg.real_day_dates; // simulation shows today's date: keep the real dates and start time
+    const next = { ...DEFAULT_CFG, ...raw, ...n, start_time: sim ? raw.start_time : f.start_time.value, group_name: f.group_name.value.trim(),
+      day_dates: sim ? raw.day_dates : { 1: f.d1.value, 2: f.d2.value },
       auto_release: f.auto_release.checked, auto_msgs: f.auto_msgs.checked, msg_release: f.msg_release.checked };
     await upd('event_config', { cfg: next, updated_at: iso(now()) }, { id: 1 }, 'Settings saved');
   });

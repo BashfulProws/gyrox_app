@@ -207,9 +207,10 @@ export function createStore({ onChange, withProfiles = true, extra = [] } = {}) 
   return st;
 }
 
-// Rank finished, non-DQ teams by total (parent time + penalties).
-export function rankViews(views, { cat = 'all', day = 'all' } = {}) {
-  const f = views.filter((v) => (cat === 'all' || v.team.category === cat) && (day === 'all' || String(v.team.day) === String(day)));
+// Rank finished, non-DQ teams by total (parent time + penalties). One leaderboard for
+// all teams of both days: no categories, no day split.
+export function rankViews(views) {
+  const f = views;
   const finished = f.filter((v) => v.status === 'finished' && !v.dq).sort((a, b) => a.totalMs - b.totalMs);
   const onCourse = f.filter((v) => (v.status === 'on' || v.status === 'transition') && !v.dq)
     .sort((a, b) => b.doneCount - a.doneCount || a.parentMs - b.parentMs);
@@ -279,6 +280,33 @@ export function prompt2({ title, fields, submit = 'Save', danger = false }) {
     void close;
   });
 }
+
+// Simulation mode (event_config.cfg.sandbox): a banner on every staff screen.
+export const simOn = (store) => !!store?.event_config?.get(1)?.cfg?.sandbox;
+export function simBanner(store) {
+  let el = document.getElementById('simbanner');
+  const on = simOn(store);
+  if (!on) { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'simbanner'; el.className = 'simbanner'; document.body.prepend(el); }
+  el.textContent = 'SIMULATION · practice run · no WhatsApp is sent';
+}
+
+export function beep(kind = 'normal') {
+  try {
+    beep.ctx = beep.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const a = beep.ctx;
+    if (a.state === 'suspended') a.resume();
+    const tones = kind === 'critical' ? [988, 740, 988, 740] : kind === 'high' ? [880, 1320] : [1046];
+    tones.forEach((f, i) => {
+      const o = a.createOscillator(); const g = a.createGain();
+      o.connect(g); g.connect(a.destination);
+      o.frequency.value = f; g.gain.value = 0.18;
+      const t0 = a.currentTime + i * 0.18;
+      o.start(t0); o.stop(t0 + 0.15);
+    });
+  } catch { /* no audio */ }
+}
+document.addEventListener('click', () => { try { beep.ctx = beep.ctx || new (window.AudioContext || window.webkitAudioContext)(); if (beep.ctx.state === 'suspended') beep.ctx.resume(); } catch { /* ignore */ } }, { capture: true });
 
 export function brandBar(right = '') {
   return `<a class="brand" href="./">GYRO<b>X</b></a><span class="spacer"></span>${right}`;

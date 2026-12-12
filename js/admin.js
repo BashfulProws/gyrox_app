@@ -1,18 +1,19 @@
 import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, rankViews,
-  SEQS, POSTS, seqForPost, CATS, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar,
+  SEQS, POSTS, seqForPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, simBanner,
 } from './core.js';
 import { renderRace, startLoop, extraTables } from './racecontrol.js';
 import { renderProjector } from './projector.js';
+import { renderControl } from './control.js';
+import { startNotify, alertBarHtml, bindAlertBar, renderAlerts } from './notify.js';
+import { cfgOf } from './sched.js';
 
 const app = $('#app');
 const bar = $('#bar');
 let me = null;
 let store = null;
-let tab = localStorage.getItem('gyrox.admin.tab') || 'race';
+let tab = localStorage.getItem('gyrox.admin.tab') || 'control';
 let day = localStorage.getItem('gyrox.admin.day') || '1';
-let resCat = 'all';
-let resDay = 'all';
 let teamFilter = '';
 let openTeamId = null;
 let auditFilter = '';
@@ -29,8 +30,9 @@ async function boot() {
     return;
   }
   await syncClock();
-  store = createStore({ onChange: () => render(), extra: extraTables });
+  store = createStore({ onChange: () => render(), extra: [...extraTables, 'events', 'station_presence'] });
   startLoop({ store, me, render, openTeam });
+  startNotify({ store, me, render, openTeam });
   await store.loadAll().catch((e) => toast(errMsg(e), true));
   render();
   setInterval(tick, 200);
@@ -46,7 +48,7 @@ function renderBar() {
   $('#so').onclick = signOut;
 }
 
-const TABS = [['race', 'Race control'], ['queue', 'Course'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['proj', 'Projector'], ['staff', 'Volunteers'], ['audit', 'Audit log']];
+const TABS = [['control', 'Control centre'], ['alerts', 'Alerts'], ['race', 'Race control'], ['queue', 'Course'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['proj', 'Projector'], ['staff', 'Volunteers'], ['audit', 'Audit log']];
 
 // Live updates re-draw the page every few seconds. Carry over anything the admin has typed or
 // picked but not saved yet (e.g. the Category dropdown in "Register a team"), so it is not reset.
@@ -86,10 +88,14 @@ function render() {
     return;
   }
   const kept = keepDrafts();
-  app.innerHTML = `<nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${l}</button>`).join('')}</nav><div id="pane"></div>`;
+  simBanner(store);
+  if (!TABS.some(([k]) => k === tab)) tab = 'control';
+  const openCrit = [...(store.events?.values() || [])].filter((e) => e.tier === 'critical' && !e.ack_at).length;
+  app.innerHTML = `${alertBarHtml(store)}<nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${l}${k === 'alerts' && openCrit ? ` <span class="chip red">${openCrit}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
+  if ($('#alertbar')) bindAlertBar($('#alertbar'));
   $$('[data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; localStorage.setItem('gyrox.admin.tab', tab); render(); }));
   const pane = $('#pane');
-  ({ race: (p) => renderRace(p, { store, me, render, openTeam }), queue: renderQueue, teams: renderTeams, results: renderResults, proj: (p) => renderProjector(p, { store }), staff: renderStaff, audit: renderAudit })[tab](pane);
+  ({ control: (p) => renderControl(p, { store, me, render, openTeam }), alerts: renderAlerts, race: (p) => renderRace(p, { store, me, render, openTeam }), queue: renderQueue, teams: renderTeams, results: renderResults, proj: (p) => renderProjector(p, { store }), staff: renderStaff, audit: renderAudit })[tab](pane);
   kept();
   refreshTeamModal();
   tick();
@@ -196,34 +202,37 @@ function renderTeams(pane) {
       <h3 class="display">Register a team</h3>
       <form id="addt" class="row" style="margin-top:12px;align-items:flex-end">
         <label class="f grow" style="min-width:180px"><span class="label">Team name</span><input name="name" required></label>
-        <label class="f" style="width:130px"><span class="label">Category</span><select name="category"><option value="">—</option><option value="men">Men</option><option value="women">Women</option><option value="mixed">Mixed</option></select></label>
         <label class="f" style="width:100px"><span class="label">Day</span><select name="day"><option value="">—</option><option>1</option><option>2</option></select></label>
         <label class="f" style="width:100px"><span class="label">Queue #</span><input name="queue_no" type="number" inputmode="numeric"></label>
         <label class="f grow" style="min-width:200px"><span class="label">Members (optional)</span><input name="members" placeholder="Asha, Rohan, Kiran"></label>
         <button class="primary">Add team</button>
       </form>
       <details style="margin-top:12px"><summary class="label" style="cursor:pointer">Bulk add (paste from a sheet)</summary>
-        <p class="muted mono" style="font-size:12px">One team per line: <b>name, category (men/women/mixed or blank), day (1/2 or blank), queue #, members</b>. Tabs work too.</p>
-        <textarea id="bulk" rows="5" placeholder="Iron Lungs, men, 1, 1, Asha; Rohan"></textarea>
+        <p class="muted mono" style="font-size:12px">One team per line: <b>name, day (1/2 or blank), queue #, members</b>. Tabs work too.</p>
+        <textarea id="bulk" rows="5" placeholder="Iron Lungs, 1, 1, Asha; Rohan"></textarea>
         <button id="bulkgo" style="margin-top:8px">Add all</button></details>
+      <details style="margin-top:12px" open><summary class="label" style="cursor:pointer">Import the schedule (day + report time for existing teams)</summary>
+        <p class="muted mono" style="font-size:12px">Paste from the sheet, one team per line: <b>team name, day (1 or 2), report time (e.g. 18:30 or 6:30 PM)</b>, optional slot #. Teams are matched by name; nothing else changes. The desk, race control and volunteers update at once.</p>
+        <textarea id="sched" rows="6" placeholder="Iron Lungs, 1, 18:00, 1&#10;Cardio Crew, 1, 18:00, 2&#10;Beast Mode, 2, 18:16, 3"></textarea>
+        <button id="schedgo" style="margin-top:8px">Check and import</button></details>
     </div>
     <div class="row between" style="margin-bottom:10px">
       <input id="tf" placeholder="Search team or member name" value="${esc(teamFilter)}" style="max-width:320px" data-keep>
       <div class="row"><span class="label">${store.teams.size} teams</span><button id="csv" class="sm">Export CSV</button></div>
     </div>
     <div class="panel plain scroll-x"><table>
-      <thead><tr><th>Team</th><th>Cat</th><th>Day</th><th>Q#</th><th>Status</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th></tr></thead>
+      <thead><tr><th>Team</th><th>Day</th><th>Q#</th><th>Status</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th></tr></thead>
       <tbody>${views.map((v) => `<tr class="click" data-team="${v.team.id}">
         <td class="display" style="font-size:16px">${esc(v.team.name)}<div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
-        <td>${CATS[v.team.category]}</td><td>${v.team.day ?? "?"}</td><td>${v.team.queue_no ?? ''}</td><td>${statusText(v)}</td>
+        <td>${v.team.day ?? "?"}</td><td>${v.team.queue_no ?? ''}</td><td>${statusText(v)}</td>
         <td class="num" data-tid="${v.team.id}" data-k="parent"></td><td class="num">${v.penaltySec ? '+' + v.penaltySec + 's' : ''}</td>
-        <td class="num lime" data-tid="${v.team.id}" data-k="total"></td></tr>`).join('') || '<tr><td colspan="8" class="empty">No teams yet.</td></tr>'}</tbody>
+        <td class="num lime" data-tid="${v.team.id}" data-k="total"></td></tr>`).join('') || '<tr><td colspan="7" class="empty">No teams yet.</td></tr>'}</tbody>
     </table></div>`;
   $('#tf').addEventListener('input', (e) => { teamFilter = e.target.value; clearTimeout(renderTeams.t); renderTeams.t = setTimeout(() => { render(); $('#tf')?.focus(); $('#tf')?.setSelectionRange(99, 99); }, 250); });
   $('#addt').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
-    const row = { name: fd.name.trim(), category: fd.category || null, day: fd.day ? +fd.day : null, members: fd.members.trim(), queue_no: fd.queue_no ? +fd.queue_no : null };
+    const row = { name: fd.name.trim(), day: fd.day ? +fd.day : null, members: fd.members.trim(), queue_no: fd.queue_no ? +fd.queue_no : null };
     const { data, error } = await sb.from('teams').insert(row).select().single();
     if (error) return toast(errMsg(error), true);
     toast(`${data.name} added`);
@@ -234,16 +243,16 @@ function renderTeams(pane) {
     const lines = $('#bulk').value.split('\n').map((l) => l.trim()).filter(Boolean);
     const rows = [];
     for (const l of lines) {
-      const [name, cat, d, qn, ...rest] = l.split(/\t|,/).map((x) => x.trim());
-      const category = (cat || '').toLowerCase();
-      if (!name || (category && !Object.keys(CATS).includes(category)) || (d && !['1', '2'].includes(d))) { toast(`Skipped: "${l}" (check category/day)`, true); continue; }
-      rows.push({ name, category: category || null, day: d ? +d : null, queue_no: qn ? +qn : null, members: rest.join(', ') });
+      const [name, d, qn, ...rest] = l.split(/\t|,/).map((x) => x.trim());
+      if (!name || (d && !['1', '2'].includes(d))) { toast(`Skipped: "${l}" (check day)`, true); continue; }
+      rows.push({ name, day: d ? +d : null, queue_no: qn ? +qn : null, members: rest.join(', ') });
     }
     if (!rows.length) return;
     const ok = await q(sb.from('teams').insert(rows), `${rows.length} teams added`);
     if (ok) $('#bulk').value = '';
   });
   $('#csv').addEventListener('click', () => exportCsv(store.views()));
+  $('#schedgo').addEventListener('click', importSchedule);
   $$('[data-team]', pane).forEach((r) => r.addEventListener('click', () => openTeam(r.dataset.team)));
 }
 
@@ -255,17 +264,17 @@ function printCodes() {
     .s{border:1px dashed #999;padding:14px;text-align:center;page-break-inside:avoid}
     .c{font-size:44px;font-weight:900;letter-spacing:.12em;margin:6px 0} .m{font-size:12px;color:#444}
     </style></head><body><div class="g">${teams.map((t) => `<div class="s"><div class="m">GYROX · TEAM CODE</div><div class="c">${esc(t.code)}</div>
-    <div><b>${esc(t.name)}</b></div><div class="m">${CATS[t.category]} · Day ${t.day ?? "?"}${t.queue_no ? ' · Queue #' + t.queue_no : ''}</div>
+    <div><b>${esc(t.name)}</b></div><div class="m">Day ${t.day ?? "?"}${t.queue_no ? ' · Queue #' + t.queue_no : ''}</div>
     <div class="m">Check your timings: ${esc(location.origin + location.pathname.replace(/admin\.html$/, ''))}team.html</div></div>`).join('')}</div>
     <script>print()<\/script></body></html>`);
   w.document.close();
 }
 
 function exportCsv(views) {
-  const head = ['team', 'category', 'day', 'members', 'status', 'dq', 'race_time', 'paused', 'penalty_s', 'total', ...SEQS.map((s) => s.short), ...SEQS.slice(0, 7).map((s) => `T${s.short}`)];
+  const head = ['team', 'day', 'members', 'status', 'dq', 'race_time', 'paused', 'penalty_s', 'total', ...SEQS.map((s) => s.short), ...SEQS.slice(0, 7).map((s) => `T${s.short}`)];
   const lines = [head.join(',')];
   for (const v of views) {
-    const cells = [v.team.name, v.team.category, v.team.day, v.team.members, v.status, v.dq ? 'yes' : '', fmt(v.parentMs), fmt(v.pausedMs), v.penaltySec, fmt(v.totalMs),
+    const cells = [v.team.name, v.team.day, v.team.members, v.status, v.dq ? 'yes' : '', fmt(v.parentMs), fmt(v.pausedMs), v.penaltySec, fmt(v.totalMs),
       ...SEQS.map((s) => (v.segTimes[s.seq] ? fmt(v.segTimes[s.seq].ms) : '')),
       ...SEQS.slice(0, 7).map((s) => (v.transitions[s.seq] ? fmt(v.transitions[s.seq].ms) : ''))];
     lines.push(cells.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','));
@@ -307,7 +316,7 @@ function refreshTeamModal(force = false) {
   const v = store.view(tm);
   const allPens = [...store.penalties.values()].filter((p) => p.team_id === tm.id).sort((x, y) => new Date(x.created_at) - new Date(y.created_at));
   box.innerHTML = `
-    <div class="row between"><div><div class="label lime">Team · ${CATS[tm.category]} · Day ${tm.day ?? "?"}</div>
+    <div class="row between"><div><div class="label lime">Team · Day ${tm.day ?? "?"}</div>
       <div class="row"><span class="display" style="font-size:34px">${esc(tm.name)}</span>${statusText(v)}</div></div>
       <button class="ghost sm" data-x>Close</button></div>
     <div class="timers"><div class="timer parent"><div class="label">Race time (net)</div><div class="t" data-tid="${tm.id}" data-k="parent"></div></div>
@@ -316,7 +325,6 @@ function refreshTeamModal(force = false) {
 
     <form id="tform" class="row" style="align-items:flex-end">
       <label class="f grow"><span class="label">Name</span><input name="name" value="${esc(tm.name)}" required></label>
-      <label class="f" style="width:120px"><span class="label">Category</span><select name="category"><option value="">—</option>${Object.entries(CATS).map(([k, l]) => `<option value="${k}" ${tm.category === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f" style="width:80px"><span class="label">Day</span><select name="day"><option value="">—</option><option ${tm.day === 1 ? 'selected' : ''}>1</option><option ${tm.day === 2 ? 'selected' : ''}>2</option></select></label>
       <label class="f" style="width:90px"><span class="label">Queue #</span><input name="queue_no" type="number" value="${tm.queue_no ?? ''}"></label>
       <label class="f" style="width:80px"><span class="label">Lane</span><select name="lane"><option value="">—</option>${['A', 'B'].map((l) => `<option ${tm.lane === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -370,7 +378,7 @@ function refreshTeamModal(force = false) {
   $('#tform', box).addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
-    q(sb.from('teams').update({ name: fd.name.trim(), category: fd.category || null, day: fd.day ? +fd.day : null, lane: fd.lane || null, report_at: fromLocal(fd.report_at), queue_no: fd.queue_no ? +fd.queue_no : null, members: fd.members, notes: fd.notes }).eq('id', tm.id), 'Team saved');
+    q(sb.from('teams').update({ name: fd.name.trim(), day: fd.day ? +fd.day : null, lane: fd.lane || null, report_at: fromLocal(fd.report_at), queue_no: fd.queue_no ? +fd.queue_no : null, members: fd.members, notes: fd.notes }).eq('id', tm.id), 'Team saved');
   });
   $('[data-dq]', box)?.addEventListener('click', async () => {
     const r = await prompt2({ title: `Disqualify ${tm.name}?`, fields: [{ name: 'reason', label: 'Reason' }], submit: 'Disqualify', danger: true });
@@ -429,29 +437,65 @@ function refreshTeamModal(force = false) {
 // LEADERBOARD (admin view; projector is board.html)
 // ---------------------------------------------------------------------------
 function renderResults(pane) {
-  const { finished, onCourse, dq } = rankViews(store.views(), { cat: resCat, day: resDay });
+  const { finished, onCourse, dq } = rankViews(store.views());
   pane.innerHTML = `
     <div class="row between" style="margin-bottom:14px">
-      <div class="row">
-        <div class="seg-ctl">${[['all', 'All'], ...Object.entries(CATS)].map(([k, l]) => `<button data-cat="${k}" class="${resCat === k ? 'active' : ''}">${l}</button>`).join('')}</div>
-        <div class="seg-ctl">${[['all', 'Both days'], ['1', 'Day 1'], ['2', 'Day 2']].map(([k, l]) => `<button data-rday="${k}" class="${resDay === k ? 'active' : ''}">${l}</button>`).join('')}</div>
-      </div>
-      <div class="row"><a class="btn sm primary" href="board.html?cat=${resCat}&day=${resDay}" target="_blank">Open on projector ↗</a><button class="sm" id="csv2">Export CSV</button></div>
+      <h3 class="display">One leaderboard · all teams, both days</h3>
+      <div class="row"><a class="btn sm primary" href="board.html" target="_blank">Open on projector ↗</a><button class="sm" id="csv2">Export CSV</button></div>
     </div>
     <div class="panel plain scroll-x"><table>
-      <thead><tr><th>#</th><th>Team</th><th>Cat</th><th>Day</th>${SEQS.map((s) => `<th class="num">${s.short}</th>`).join('')}<th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th></tr></thead>
-      <tbody>${finished.map((v, i) => `<tr class="click" data-team="${v.team.id}"><td class="display lime">${i + 1}</td><td>${teamTag(v)}</td><td>${CATS[v.team.category]}</td><td>D${v.team.day ?? "?"}</td>
+      <thead><tr><th>#</th><th>Team</th>${SEQS.map((s) => `<th class="num">${s.short}</th>`).join('')}<th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th></tr></thead>
+      <tbody>${finished.map((v, i) => `<tr class="click" data-team="${v.team.id}"><td class="display lime">${i + 1}</td><td>${teamTag(v)}</td>
         ${SEQS.map((s) => `<td class="num">${v.segTimes[s.seq] ? fmt(v.segTimes[s.seq].ms, { tenths: false }) : ''}</td>`).join('')}
-        <td class="num">${fmt(v.parentMs)}</td><td class="num red">${v.penaltySec ? '+' + v.penaltySec : ''}</td><td class="num lime"><b>${fmt(v.totalMs)}</b></td></tr>`).join('') || '<tr><td colspan="15" class="empty">No finishers yet.</td></tr>'}</tbody>
+        <td class="num">${fmt(v.parentMs)}</td><td class="num red">${v.penaltySec ? '+' + v.penaltySec : ''}</td><td class="num lime"><b>${fmt(v.totalMs)}</b></td></tr>`).join('') || '<tr><td colspan="13" class="empty">No finishers yet.</td></tr>'}</tbody>
     </table></div>
     <div class="panel plain"><h3 class="display">On course · ${onCourse.length}</h3>
       ${onCourse.map((v) => `<div class="row between mono" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${teamTag(v)} ${statusText(v)}</span><span class="lime" data-tid="${v.team.id}" data-k="parent"></span></div>`).join('') || '<div class="empty">Nobody on course.</div>'}
     </div>
     ${dq.length ? `<div class="panel plain"><h3 class="display red">Disqualified</h3>${dq.map((v) => `<div class="mono" style="padding:4px 0">${teamTag(v)} <span class="muted">${esc(v.team.dq_reason || '')}</span></div>`).join('')}</div>` : ''}`;
-  $$('[data-cat]', pane).forEach((b) => b.addEventListener('click', () => { resCat = b.dataset.cat; render(); }));
-  $$('[data-rday]', pane).forEach((b) => b.addEventListener('click', () => { resDay = b.dataset.rday; render(); }));
   $$('[data-team]', pane).forEach((r) => r.addEventListener('click', () => openTeam(r.dataset.team)));
   $('#csv2').addEventListener('click', () => exportCsv([...finished, ...onCourse, ...dq]));
+}
+
+// ---------------------------------------------------------------------------
+// SCHEDULE IMPORT: "name, day, time[, slot]" per line, matched by team name.
+// ---------------------------------------------------------------------------
+function parseTime(str) {
+  const m = String(str || '').trim().toLowerCase().replace(/\s+/g, ' ').match(/^(\d{1,2})(?:[:.](\d{2}))?\s?(am|pm)?$/);
+  if (!m) return null;
+  let h = +m[1]; const mi = m[2] ? +m[2] : 0;
+  if (m[3] === 'pm' && h < 12) h += 12;
+  if (m[3] === 'am' && h === 12) h = 0;
+  if (h > 23 || mi > 59) return null;
+  return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+}
+async function importSchedule() {
+  const cfg = cfgOf(store);
+  const real = cfg.real_day_dates || cfg.day_dates;
+  const lines = $('#sched').value.split('\n').map((l) => l.trim()).filter(Boolean);
+  const teams = [...store.teams.values()];
+  const norm = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const ok = []; const bad = [];
+  for (const l of lines) {
+    const parts = l.split(/\t|,/).map((x) => x.trim());
+    if (/^team/i.test(parts[0]) && /day/i.test(parts[1] || '')) continue; // header row
+    const [name, d, tm, slot] = parts;
+    const team = teams.find((x) => norm(x.name) === norm(name || ''));
+    const hhmmv = parseTime(tm);
+    const date = real?.[d];
+    if (!team || !['1', '2'].includes(d) || !hhmmv || !date) { bad.push(`${l}  ← ${!team ? 'no team with this name' : !['1', '2'].includes(d) ? 'day must be 1 or 2' : !hhmmv ? 'time not understood' : 'no date for that day'}`); continue; }
+    ok.push({ team, day: +d, report_at: new Date(`${date}T${hhmmv}:00`).toISOString(), queue_no: slot ? +slot : team.queue_no, label: `${team.name}: Day ${d} ${hhmmv}` });
+  }
+  const missing = teams.filter((x) => !ok.some((o) => o.team.id === x.id)).map((x) => x.name);
+  if (!ok.length) return toast(bad.length ? `Nothing matched. First problem: ${bad[0]}` : 'Paste the schedule first', true);
+  if (!confirm(`Import ${ok.length} teams?${bad.length ? `\n\n${bad.length} lines skipped:\n${bad.slice(0, 8).join('\n')}` : ''}${missing.length ? `\n\n${missing.length} teams not in the paste keep their current day/time.` : ''}`)) return;
+  for (const o of ok) {
+    const { error } = await sb.from('teams').update({ day: o.day, report_at: o.report_at, queue_no: o.queue_no }).eq('id', o.team.id);
+    if (error) return toast(`${o.team.name}: ${errMsg(error)}`, true);
+  }
+  toast(`Schedule imported for ${ok.length} teams`);
+  $('#sched').value = '';
+  store.loadAll();
 }
 
 // ---------------------------------------------------------------------------
@@ -473,6 +517,7 @@ function renderStaff(pane) {
         <button class="primary">Create</button>
       </form>
     </div>
+    <p class="muted mono" style="font-size:12px">Who is at which post right now (sign-ins and handovers): Control centre → Volunteers on duty.</p>
     <div class="panel plain scroll-x" data-keep><table>
       <thead><tr><th>Username</th><th>Assigned to (edit, then tap away)</th><th>Role</th><th>Status</th><th class="num">Starts logged</th><th></th></tr></thead>
       <tbody>${staff.map((p) => `<tr data-user="${p.id}"><td class="mono">@${esc(p.username)}</td><td><input data-name value="${esc(p.full_name)}" placeholder="Volunteer's name" style="padding:6px;min-width:160px"></td>
