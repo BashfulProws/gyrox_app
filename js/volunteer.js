@@ -161,35 +161,10 @@ function render() {
       <div class="row between"><div><div class="label lime">${post[0] === 'R' ? 'Run' : 'Lane ' + post[0]} · ${sq.short}</div>
       <h2 class="display" style="margin-top:4px">${esc(sq.name)}</h2></div><div class="display lime" style="font-size:44px">${post}</div></div>
       <div class="postbar" id="postbar">${POSTS.slice().sort((a, b) => seqForPost(a) - seqForPost(b) || a.localeCompare(b)).map((p) => `<button type="button" data-jump="${p}" class="${p === post ? 'sel' : ''}">${p}</button>`).join('')}</div>
-      <form id="cf" class="row" style="margin-top:14px">
-        <input id="code" class="grow" list="tnames" placeholder="Team name" autocomplete="off" spellcheck="false" style="font-size:20px"><datalist id="tnames"></datalist>
-        <button class="primary" style="padding:18px">Find</button>
-      </form>
-      <select id="pick" class="pick" aria-label="Pick a team"></select>
     </div><div id="lists"></div>`;
     $$('[data-jump]').forEach((b) => b.addEventListener('click', () => setPost(b.dataset.jump, true)));
     $('#postbar [data-jump].sel')?.scrollIntoView({ inline: 'center', block: 'nearest' });
-    $('#cf').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const q = $('#code').value.trim();
-      if (!q) return;
-      const tm = store.teamByName(q);
-      if (!tm) { toast(`No single team matches "${q}". Pick it from the list.`, true); return; }
-      if (store.view(tm).status === 'finished') { toast(`${tm.name} has finished. Ask the admin if its times need a change.`, true); return; }
-      focusId = tm.id;
-      $('#code').value = '';
-      $('#code').blur();
-      render();
-    });
-    $('#pick').addEventListener('change', (e) => {
-      if (!e.target.value) return;
-      focusId = e.target.value;
-      e.target.value = '';
-      e.target.blur();
-      render();
-    });
   }
-  fillPicker(views, coming, here);
   // Show each team once: if the team you looked up is already on your post, open it in place
   // instead of repeating it in a separate "Team found" card.
   const focusHere = !!focus && here.includes(focus);
@@ -197,7 +172,7 @@ function render() {
   lists.innerHTML = `${rotationHtml(views, t)}${incomingHtml(views, t)}
     ${focus && !focusHere ? `<div class="label" style="margin:4px 0 8px">Team found</div>${card(focus, true)}` : ''}
     <div class="label" style="margin:18px 0 8px">On ${post} now · ${here.length}</div>
-    ${here.length ? here.map((v) => card(v, focusHere && v.team.id === focus.team.id)).join('') : `<div class="empty">No team on ${post}. Find the team by name above to start one.</div>`}
+    ${here.length ? here.map((v) => card(v, focusHere && v.team.id === focus.team.id)).join('') : `<div class="empty">No team on ${post}. The next team shows up here by itself.</div>`}
     <div class="label" style="margin:18px 0 8px">Coming to ${sq.short} · ${coming.length}</div>
     ${coming.length ? coming.filter((v) => v !== focus).map((v) => mini(v)).join('') : '<div class="empty">Nobody on the way yet.</div>'}
     ${recent.length || finishedHere.length ? `<div class="label" style="margin:18px 0 8px">Left ${post} recently</div>${[...recent, ...finishedHere].filter((v) => v !== focus).map((v) => mini(v)).join('')}` : ''}
@@ -207,25 +182,6 @@ function render() {
   $$('[data-act]', lists).forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b.dataset.code, b.dataset.seg, b.dataset.post)));
   $$('[data-goto]', lists).forEach((b) => b.addEventListener('click', () => { focusId = b.dataset.team; setPost(b.dataset.goto, true); }));
   tick();
-}
-
-// Dropdown of team names, as an alternative to typing.
-// Teams on or heading to this post come first, then every other team by name.
-function fillPicker(views, coming, here) {
-  const sel = $('#pick');
-  if (!sel || document.activeElement === sel) return; // don't rebuild while someone is picking
-  const opt = (v) => `<option value="${v.team.id}">${esc(v.team.name)}</option>`;
-  const dl = $('#tnames');
-  if (dl) { const h = views.filter((v) => v.status !== 'finished' && !v.dq).map((v) => `<option value="${esc(v.team.name)}">`).join(''); if (dl.dataset.sig !== h) { dl.innerHTML = h; dl.dataset.sig = h; } }
-  // At the start lanes, teams the desk has called (but not started) count as coming.
-  const called = seqForPost(post) === 1 ? views.filter((v) => v.status === 'waiting' && !v.dq && v.team.called_at && laneOk(v, post)) : [];
-  const near = [...here, ...coming, ...called];
-  const rest = views.filter((v) => !near.includes(v) && !v.dq && v.status !== 'finished')
-    .sort((a, b) => a.team.day - b.team.day || a.team.name.localeCompare(b.team.name));
-  const html = `<option value="">or pick a team from the list ▾</option>`
-    + (near.length ? `<optgroup label="On or coming to ${post}">${near.map(opt).join('')}</optgroup>` : '')
-    + (rest.length ? `<optgroup label="All other teams">${rest.map(opt).join('')}</optgroup>` : '');
-  if (sel.dataset.sig !== html) { sel.innerHTML = html; sel.dataset.sig = html; }
 }
 
 function statusChip(v) {
@@ -432,41 +388,14 @@ function renderSimple(views, here, coming, t) {
       <button class="sm ghost" id="chg">Change post</button>
     </div>
     <div id="smain"></div>
-    <details class="s-find"><summary class="label">Find a team by name</summary>
-      <form id="cf" class="row" style="margin-top:10px">
-        <input id="code" class="grow" list="tnames" placeholder="Team name" autocomplete="off" spellcheck="false" style="font-size:20px"><datalist id="tnames"></datalist>
-        <button class="primary" style="padding:18px">Find</button>
-      </form>
-      <select id="pick" class="pick" aria-label="Pick a team"></select>
-    </details>
     <div id="slist"></div>
     <div class="s-foot"><button class="sm ghost" id="adv">Switch to advanced view</button></div>`;
     $('#chg').addEventListener('click', () => setPost(''));
     $('#adv').addEventListener('click', () => setMode('advanced'));
-    $('#cf').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const q = $('#code').value.trim();
-      if (!q) return;
-      const tm = store.teamByName(q);
-      if (!tm) { toast(`No single team matches "${q}". Pick it from the list.`, true); return; }
-      if (store.view(tm).status === 'finished') { toast(`${tm.name} has finished. Ask the admin if its times need a change.`, true); return; }
-      focusId = tm.id; doneId = null;
-      $('#code').value = ''; $('#code').blur();
-      $('.s-find').open = false;
-      render(); window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
-    $('#pick').addEventListener('change', (e) => {
-      if (!e.target.value) return;
-      focusId = e.target.value; doneId = null;
-      e.target.value = ''; e.target.blur();
-      $('.s-find').open = false;
-      render(); window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
   }
-  fillPicker(views, coming, here);
 
   $('#smain').innerHTML = rotationHtml(views, t) + incomingHtml(views, t, main?.team.id) + (main ? bigCard(main, t) : `<div class="s-card idle"><div class="s-state">Waiting for a team</div>
-    <p class="mono muted" style="margin:8px 0 0">The next team for ${post} will show here by itself. You can also find a team by name below.</p></div>`);
+    <p class="mono muted" style="margin:8px 0 0">The next team for ${post} shows here by itself. If a team turns up that is not shown, ask the admin.</p></div>`);
 
   const others = here.filter((v) => v !== main);
   const plan = postPlan(store, post, views, t);
