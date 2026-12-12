@@ -4,14 +4,13 @@ import {
 } from './core.js';
 import { laneOf, hhmm } from './sched.js';
 import { postPlan, closedPosts, onDuty } from './alloc.js';
-import { postClear } from './rotation.js';
 
 const app = $('#app');
 const bar = $('#bar');
 let me = null;
 let store = null;
 let post = localStorage.getItem('gyrox.post') || '';
-let focusId = null; // team looked up by code
+let focusId = null; // team opened from this post's lists
 let mode = localStorage.getItem('gyrox.mode') || 'simple'; // 'simple' (default) or 'advanced'
 
 const PENALTY_REASONS = [
@@ -25,9 +24,10 @@ async function boot() {
   if (!me) { bar.innerHTML = brandBar(); loginForm(app, boot); return; }
   if (!me.active) { app.innerHTML = `<div class="panel"><h2 class="display">Account inactive</h2><p class="muted">Ask an admin to activate your account.</p><button id="so">Sign out</button></div>`; $('#so').onclick = signOut; return; }
   await syncClock();
-  store = createStore({ onChange: render, extra: ['event_config', 'station_presence', 'rotations'] });
+  store = createStore({ onChange: render, extra: ['event_config', 'station_presence'] });
   await store.loadAll().catch((e) => toast(errMsg(e), true));
-  if (post) await ensureSignedIn(post);
+  followAdmin(); // moved or signed out by the admin while this phone was off
+  if (post && !(await ensureSignedIn(post))) { post = ''; localStorage.setItem('gyrox.post', ''); }
   render();
   setInterval(tick, 100);
   setInterval(heartbeat, 30000);
@@ -72,13 +72,16 @@ async function heartbeat() {
   if (data && !data.length) { await store.loadAll().catch(() => {}); render(); } // signed out elsewhere: render() sends the phone back to the post list
 }
 
-function setPost(p, keepFocus = false) {
+// The post is chosen once, at sign-in. After that only the admin moves a volunteer
+// (Control centre > Move); the phone follows by itself (see followAdmin()).
+function setPost(p) {
   post = p;
   localStorage.setItem('gyrox.post', p);
-  if (!keepFocus) focusId = null;
+  focusId = null; doneId = null;
+  app.dataset.shell = '';
   render();
-  if (keepFocus) window.scrollTo({ top: 0, behavior: 'smooth' });
-  if (p) ensureSignedIn(p).then(() => render());
+  window.scrollTo({ top: 0 });
+  if (p) ensureSignedIn(p).then((ok) => { if (!ok) { post = ''; localStorage.setItem('gyrox.post', ''); } render(); });
   else signOutPost().then(() => render());
 }
 
@@ -99,9 +102,8 @@ function busyLanes() {
 function renderBar() {
   bar.innerHTML = brandBar(`
     <span class="conn ${store?.connected ? 'ok' : ''}" title="Live connection"></span>
-    ${post ? `<button class="chip lime" id="chpost" style="padding:6px 10px">${post}</button>` : ''}
+    ${post ? `<span class="chip lime" style="padding:6px 10px">${post}</span>` : ''}
     <button class="chip ${presence ? '' : 'amber'}" id="me" style="padding:6px 10px">${esc(presence?.name || me.full_name || me.username)}${post && !presence ? ' · not signed in' : ''}</button>`);
-  $('#chpost')?.addEventListener('click', () => setPost(''));
   $('#me').addEventListener('click', () => modal(`<h3 class="display">${esc(me.full_name || me.username)}</h3>
     <p class="label" style="margin:8px 0 16px">${esc(me.role)} · @${esc(me.username)}</p>
     <div class="stack">${me.role === 'admin' ? '<a class="btn primary" href="admin.html">Open admin panel</a>' : ''}
@@ -110,7 +112,7 @@ function renderBar() {
     <button id="so" class="danger">Sign out</button><button data-close class="ghost">Close</button></div>`, {
     onMount: (el, close) => {
       $('#so', el).addEventListener('click', async () => { await signOutPost(); signOut(); });
-      $('#handover', el)?.addEventListener('click', async () => { close(); await signOutPost(); toast('Signed out. The next volunteer signs in on their phone.'); setPost(''); });
+      $('#handover', el)?.addEventListener('click', async () => { close(); await signOutPost(); setPost(''); toast('Shift ended. The next volunteer signs in here or on their own phone.'); });
       $('#signin', el)?.addEventListener('click', async () => { close(); await ensureSignedIn(post); render(); });
       $('#mode', el).addEventListener('click', () => { close(); setMode(mode === 'simple' ? 'advanced' : 'simple'); });
     },
@@ -120,25 +122,47 @@ function renderBar() {
 function postPicker() {
   app.dataset.shell = '';
   const row = (letter, title) => `<div class="label" style="margin:16px 0 8px">${title}</div><div class="posts">${[1, 2, 3, 4].map((n) => `<button data-post="${letter}${n}">${letter}${n}</button>`).join('')}</div>`;
-  app.innerHTML = `<div class="panel"><div class="label lime">Step 1</div><h2 class="display" style="margin:6px 0 4px">Where are you posted?</h2>
-    <p class="muted mono" style="font-size:13px">A and B are the two lanes of each station. R1–R4 are the 1 km runs (shared route).</p>
+  app.innerHTML = `<div class="panel"><div class="label lime">Sign in</div><h2 class="display" style="margin:6px 0 4px">Where has the admin posted you?</h2>
+    <p class="muted mono" style="font-size:13px">Pick the post the admin gave you. You stay on it all shift; only the admin can move you. A and B are the two lanes of each station. R1–R4 are the 1 km runs (shared route).</p>
     ${row('A', 'Lane A · stations 1–4')}${row('B', 'Lane B · stations 1–4')}${row('R', 'Runs · after each station')}
     <div class="label" style="margin-top:16px">${SEQS.filter((s) => !s.run).map((s) => `${s.n} ${esc(s.name)}`).join(' · ')}</div></div>`;
   $$('button[data-post]', app).forEach((b) => b.addEventListener('click', () => setPost(b.dataset.post)));
 }
 
-let moving = false;
+let movedNote = null; // { from, to, until } shown after the admin moves this volunteer
+function followAdmin() {
+  const mine = presence && store.station_presence?.get(presence.id);
+  if (!mine || !mine.signed_out_at) return;
+  const was = presence.post;
+  const next = mine.moved_to && store.station_presence.get(mine.moved_to);
+  if (next && !next.signed_out_at) {
+    // Moved by the admin: follow to the new post, no new sign-in needed.
+    savePresence({ id: next.id, post: next.post, name: next.name });
+    post = next.post; localStorage.setItem('gyrox.post', post);
+    focusId = null; doneId = null; app.dataset.shell = '';
+    movedNote = { from: was, to: post, until: Date.now() + 10 * 60000 };
+    alertMe('high');
+    toast(`The admin moved you from ${was} to ${post}`);
+    window.scrollTo({ top: 0 });
+    return;
+  }
+  // Signed out by the admin (or shift ended on another device): back to sign-in.
+  savePresence(null);
+  post = ''; localStorage.setItem('gyrox.post', ''); focusId = null; app.dataset.shell = '';
+  toast(`You were signed out of ${was}. Sign in again at the post the admin gives you.`, true);
+}
+function movedHtml() {
+  if (!movedNote || Date.now() > movedNote.until || movedNote.to !== post) return '';
+  return `<div class="v-alert changed"><div class="label amber">Moved by the admin</div>
+    <div class="big">You are now at ${esc(post)}</div>
+    <div class="mono" style="font-size:13px;margin:4px 0 8px">The admin moved you from ${esc(movedNote.from)}. Go to ${esc(post)} now.</div>
+    <button class="sm ghost" data-movedok>OK</button></div>`;
+}
+
 function render() {
   if (!store) return;
   simBanner(store);
-  // Signed out by the admin (or on another device): back to the post list.
-  const mine = presence && store.station_presence?.get(presence.id);
-  if (mine && mine.signed_out_at && !moving) {
-    const was = presence.post;
-    savePresence(null);
-    post = ''; localStorage.setItem('gyrox.post', ''); focusId = null; app.dataset.shell = '';
-    toast(`You were signed out of ${was}. Pick your post to sign in again.`, true);
-  }
+  followAdmin();
   renderBar();
   if (!post) { postPicker(); return; }
   const mySeq = seqForPost(post);
@@ -160,16 +184,13 @@ function render() {
     <div class="panel">
       <div class="row between"><div><div class="label lime">${post[0] === 'R' ? 'Run' : 'Lane ' + post[0]} · ${sq.short}</div>
       <h2 class="display" style="margin-top:4px">${esc(sq.name)}</h2></div><div class="display lime" style="font-size:44px">${post}</div></div>
-      <div class="postbar" id="postbar">${POSTS.slice().sort((a, b) => seqForPost(a) - seqForPost(b) || a.localeCompare(b)).map((p) => `<button type="button" data-jump="${p}" class="${p === post ? 'sel' : ''}">${p}</button>`).join('')}</div>
     </div><div id="lists"></div>`;
-    $$('[data-jump]').forEach((b) => b.addEventListener('click', () => setPost(b.dataset.jump, true)));
-    $('#postbar [data-jump].sel')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
   // Show each team once: if the team you looked up is already on your post, open it in place
   // instead of repeating it in a separate "Team found" card.
   const focusHere = !!focus && here.includes(focus);
   const lists = $('#lists');
-  lists.innerHTML = `${rotationHtml(views, t)}${incomingHtml(views, t)}
+  lists.innerHTML = `${movedHtml()}${incomingHtml(views, t)}
     ${focus && !focusHere ? `<div class="label" style="margin:4px 0 8px">Team found</div>${card(focus, true)}` : ''}
     <div class="label" style="margin:18px 0 8px">On ${post} now · ${here.length}</div>
     ${here.length ? here.map((v) => card(v, focusHere && v.team.id === focus.team.id)).join('') : `<div class="empty">No team on ${post}. The next team shows up here by itself.</div>`}
@@ -177,10 +198,9 @@ function render() {
     ${coming.length ? coming.filter((v) => v !== focus).map((v) => mini(v)).join('') : '<div class="empty">Nobody on the way yet.</div>'}
     ${recent.length || finishedHere.length ? `<div class="label" style="margin:18px 0 8px">Left ${post} recently</div>${[...recent, ...finishedHere].filter((v) => v !== focus).map((v) => mini(v)).join('')}` : ''}
   `;
-  bindRotation();
+  $('[data-movedok]', lists)?.addEventListener('click', () => { movedNote = null; render(); });
   $$('[data-open]', lists).forEach((b) => b.addEventListener('click', () => { focusId = b.dataset.open; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
   $$('[data-act]', lists).forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b.dataset.code, b.dataset.seg, b.dataset.post)));
-  $$('[data-goto]', lists).forEach((b) => b.addEventListener('click', () => { focusId = b.dataset.team; setPost(b.dataset.goto, true); }));
   tick();
 }
 
@@ -228,8 +248,7 @@ function card(v, isFocus = false) {
   else if (onMine) main = `<button class="danger big" data-act="stop" data-code="${code}">Stop ${post}</button>`;
   else if (dueHere && !laneOk(v, post)) {
     const p = postFor(v, mySeq);
-    note = `<span class="amber">${esc(v.team.name)} races in lane ${laneOf(v)}. It must start on <b>${p}</b>, not ${post}.</span>`;
-    main = `<button class="primary" data-goto="${p}" data-team="${v.team.id}">Go to ${p} →</button>`;
+    note = `<span class="amber">${esc(v.team.name)} races in lane ${laneOf(v)}. It must start on <b>${p}</b>, not ${post}. Send the team to ${p}; do not start it here.</span>`;
   }
   else if (dueHere) {
     const busy = busyLanes();
@@ -244,8 +263,6 @@ function card(v, isFocus = false) {
   else if (v.current) note = `Team is on <b>${v.current.post}</b> right now.`;
   else {
     note = `Team is due at <b>${segLabel(v.nextSeq)}</b> next.`;
-    const busy = busyLanes();
-    main = `<div class="btns">${postsFor(v, v.nextSeq).map((p) => `<button class="${busy[p] ? 'ghost' : 'primary'}" data-goto="${p}" data-team="${v.team.id}">Go to ${p}${busy[p] ? ` (busy: ${esc(busy[p])})` : ' →'}</button>`).join('')}</div>`;
   }
 
   const segK = v.current ? 'seg' : 'trans';
@@ -330,11 +347,10 @@ async function act(kind, code, segId, atPost) {
   busy.add(key);
   try {
     if (kind === 'start') {
-      const p = atPost || post;
-      const ok = await rpc('start_segment', { p_code: code, p_post: p }, `${nm} started on ${p}`);
-      if (ok && p !== post) setPost(p, true);
+      if (atPost && atPost !== post) return; // a volunteer only starts teams on their own post
+      await rpc('start_segment', { p_code: code, p_post: post }, `${nm} started on ${post}`);
     } else if (kind === 'stop') {
-      const ok = await rpc('end_segment', { p_code: code, p_post: post }, mode === 'simple' ? `${nm} stopped on ${post}` : `${nm} stopped on ${post}. Tap “Go to” to follow it.`);
+      const ok = await rpc('end_segment', { p_code: code, p_post: post }, `${nm} stopped on ${post}`);
       if (ok) {
         const tm = store.teamByCode(code);
         if (tm) { if (mode === 'simple') { doneId = tm.id; focusId = null; } else focusId = tm.id; render(); }
@@ -385,16 +401,14 @@ function renderSimple(views, here, coming, t) {
     <div class="s-head">
       <span class="display lime" style="font-size:34px">${post}</span>
       <span class="display grow" style="font-size:16px">${esc(stationName(post))}</span>
-      <button class="sm ghost" id="chg">Change post</button>
     </div>
     <div id="smain"></div>
     <div id="slist"></div>
     <div class="s-foot"><button class="sm ghost" id="adv">Switch to advanced view</button></div>`;
-    $('#chg').addEventListener('click', () => setPost(''));
     $('#adv').addEventListener('click', () => setMode('advanced'));
   }
 
-  $('#smain').innerHTML = rotationHtml(views, t) + incomingHtml(views, t, main?.team.id) + (main ? bigCard(main, t) : `<div class="s-card idle"><div class="s-state">Waiting for a team</div>
+  $('#smain').innerHTML = movedHtml() + incomingHtml(views, t, main?.team.id) + (main ? bigCard(main, t) : `<div class="s-card idle"><div class="s-state">Waiting for a team</div>
     <p class="mono muted" style="margin:8px 0 0">The next team for ${post} shows here by itself. If a team turns up that is not shown, ask the admin.</p></div>`);
 
   const others = here.filter((v) => v !== main);
@@ -416,8 +430,7 @@ function renderSimple(views, here, coming, t) {
   $$('[data-open]', app).forEach((b) => b.addEventListener('click', () => { focusId = b.dataset.open; doneId = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
   $$('[data-act]', app).forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b.dataset.code, b.dataset.seg, b.dataset.post)));
   $$('[data-lanereq]', app).forEach((b) => b.addEventListener('click', () => laneRequest(b.dataset.lanereq)));
-  bindRotation();
-  $$('[data-goto]', app).forEach((b) => b.addEventListener('click', () => { focusId = b.dataset.team; doneId = null; setPost(b.dataset.goto, true); }));
+  $('[data-movedok]', app)?.addEventListener('click', () => { movedNote = null; render(); });
   $('[data-next]', app)?.addEventListener('click', () => { focusId = null; doneId = null; render(); });
   tick();
 }
@@ -457,7 +470,7 @@ function bigCard(v, t) {
       <div class="s-clock cyan">${fmt(v.segTimes[mySeq]?.ms)}</div>
       <div class="s-total">Time on ${post}</div>
       <button class="primary huge" data-next>Next team</button>
-      ${next ? `<div class="mono muted" style="font-size:13px;margin-top:12px">Moving with this team? ${postsFor(v, next.seq).map((p) => `<button class="sm ghost" data-goto="${p}" data-team="${v.team.id}">Go to ${p}${busy[p] ? ' (busy)' : ''}</button>`).join(' ')}</div>` : ''}
+      ${next ? `<div class="mono muted" style="font-size:13px;margin-top:12px">Next for this team: ${postsFor(v, next.seq).map((p) => `${p}${busy[p] ? ' (busy)' : ''}`).join(' / ')}</div>` : ''}
       ${extras}</div>`;
   }
   if (v.status === 'finished') {
@@ -470,8 +483,8 @@ function bigCard(v, t) {
     let btn;
     if (!laneOk(v, post)) {
       const p = postFor(v, mySeq);
-      return `<div class="s-card idle">${head('Wrong lane', 'amber')}<p class="mono" style="font-size:14px">This team races in lane ${laneOf(v)}. It starts on <b>${p}</b>, not ${post}.</p>
-        <button class="ghost huge" data-goto="${p}" data-team="${v.team.id}">Go to ${p}</button></div>`;
+      return `<div class="s-card idle">${head('Wrong lane', 'amber')}<p class="mono" style="font-size:14px">This team races in lane ${laneOf(v)}. It starts on <b>${p}</b>, not ${post}. Send the team to ${p}; do not start it here.</p>
+        <button class="ghost huge" data-next>Back</button></div>`;
     }
     if (post[0] === 'R' || !busy[post]) btn = `<button class="go huge" data-act="start" data-code="${code}" data-post="${post}">Start</button>`;
     else btn = `<p class="mono amber" style="font-size:14px">${post} is busy with ${esc(busy[post])}. This team stays in lane ${post[0]} and waits for ${post}.</p>
@@ -559,45 +572,4 @@ async function reportIssue() {
     p_title: `${post}: ${r.k}`, p_body: `${r.d || ''}${r.d ? ' · ' : ''}from ${presence?.name || me.full_name || me.username}` });
   if (error) return toast(errMsg(error), true);
   toast('Sent. The admin gets an alarm.');
-}
-
-// ---------------------------------------------------------------------------
-// Rotation: "Your new posting" banner. The move button unlocks only when this
-// post has no team on it and none confirmed on the way.
-// ---------------------------------------------------------------------------
-let rotSeen = null;
-function myMove() {
-  if (!presence) return null;
-  return [...(store.rotations?.values() || [])].find((r) => r.status === 'approved' && r.from_post === post && r.name === presence.name) || null;
-}
-function rotationHtml(views, t) {
-  const m = myMove();
-  if (!m) return '';
-  if (rotSeen !== m.id) { rotSeen = m.id; alertMe('high'); }
-  const clear = postClear(store, post, views, t);
-  const pl = postPlan(store, post, views, t);
-  const busyWith = pl.here[0]?.team.name || pl.expected.find((x) => x.confirmed)?.v.team.name;
-  return `<div class="v-alert changed">
-    <div class="label amber">Rotation · round ${m.round}</div>
-    <div class="big">Your new posting: ${esc(m.to_post)}</div>
-    <div class="mono" style="font-size:13px;margin:4px 0 10px">${esc(m.swap_with || 'Another volunteer')} takes over ${esc(post)}. ${clear ? 'Your post is clear: move now.' : `Finish with ${esc(busyWith || 'the current team')} first. The button unlocks when ${esc(post)} has no team on it or on the way.`}</div>
-    <button class="${clear ? 'primary' : 'ghost'} big" data-rotmove="${m.id}" ${clear ? '' : 'disabled'} style="width:100%">${clear ? `Move now → ${esc(m.to_post)}` : 'Waiting for a clear post'}</button></div>`;
-}
-function bindRotation() {
-  $$('[data-rotmove]', app).forEach((b) => b.addEventListener('click', async () => {
-    const m = store.rotations.get(b.dataset.rotmove);
-    if (!m || !presence) return;
-    if (!postClear(store, post, store.views(now()), now())) { toast(`${post} is not clear yet`, true); return; }
-    b.disabled = true;
-    moving = true;
-    const { data, error } = await sb.rpc('rotation_move', { p_id: m.id, p_presence: presence.id });
-    if (error) { toast(errMsg(error), true); b.disabled = false; moving = false; return; }
-    savePresence({ id: data, post: m.to_post, name: presence.name });
-    moving = false;
-    post = m.to_post; localStorage.setItem('gyrox.post', post); focusId = null;
-    app.dataset.shell = '';
-    toast(`You are now at ${post}`);
-    await store.loadAll().catch(() => {});
-    render(); window.scrollTo({ top: 0 });
-  }));
 }

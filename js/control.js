@@ -3,12 +3,11 @@
 //   Simulation panel · live counts · station map (on it now, expected next,
 //   volunteer on duty, open/closed) · volunteers · needs attention · all-team timings.
 // ---------------------------------------------------------------------------
-import { sb, now, SEQS, POSTS, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, simOn } from './core.js';
+import { sb, now, SEQS, POSTS, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, simOn, prompt2 } from './core.js';
 import { cfgOf, deskState, hhmm, todayDay } from './sched.js';
 import { allPlans, onDuty, staleDuty, closedPosts } from './alloc.js';
 import { setClosed } from './notify.js';
 import { autoplayState, toggleAutoplay } from './autoplay.js';
-import { rotationPanelHtml, bindRotationPanel } from './rotation.js';
 
 const MIN = 60000;
 let ctx = null;
@@ -71,7 +70,7 @@ function betaPanel(store) {
   if (!isBeta(store)) return '';
   return `<div class="panel" style="border-top-color:#ff3b3b">
     <div class="row between"><div><h3 class="display">Beta reset <span class="chip amber">BETA ONLY</span></h3>
-      <div class="mono muted" style="font-size:12px;margin-top:4px">Wipes ALL progress on every page: timings, check-ins, lanes, pauses, penalties, no-shows, DQs, alerts, rotations, volunteer sign-ins and unsent messages. Teams, report times, logins, settings and the audit log stay. This button disappears and is blocked once the board is switched to Live.</div></div>
+      <div class="mono muted" style="font-size:12px;margin-top:4px">Wipes ALL progress on every page: timings, check-ins, lanes, pauses, penalties, no-shows, DQs, alerts, volunteer sign-ins and unsent messages. Teams, report times, logins, settings and the audit log stay. This button disappears and is blocked once the board is switched to Live.</div></div>
       <button class="danger" id="betareset">Reset everything</button></div>
   </div>`;
 }
@@ -148,17 +147,15 @@ export function renderControl(pane, c) {
     <h3 class="display" style="margin:14px 0 8px">Runs (volunteer goes with the team)</h3><div class="cc-grid">${['R1', 'R2', 'R3', 'R4'].map(postCard).join('')}</div>
     <p class="mono muted" style="font-size:11px">Next · arriving = left the previous post, start now. Next · on the way = on the run that leads here. Proposed = predicted from live pace, can change. A team stays in its lane; a lane switch is only by your approval.</p>
 
-    <div class="panel plain" style="margin-top:14px"><div class="row between"><h3 class="display">Volunteers on duty · ${roster.length}</h3><span class="mono muted" style="font-size:12px">Volunteers sign in to a post on their phone; handover = one signs out, the next signs in.</span></div>
+    <div class="panel plain" style="margin-top:14px"><div class="row between"><h3 class="display">Volunteers on duty · ${roster.length}</h3><span class="mono muted" style="font-size:12px">Volunteers pick their post once when they sign in. Only you move them (Move); their phone follows. Handover = one ends their shift, the next signs in.</span></div>
       <table style="margin-top:8px"><thead><tr><th>Post</th><th>Name</th><th>Since</th><th>Last seen</th><th>Handling now</th><th></th></tr></thead><tbody>
       ${roster.map((r) => { const pl = plans[r.post]; const live = t - ts(r.last_seen) < 2 * MIN; return `<tr><td class="display">${esc(r.post)}</td><td>${esc(r.name)}</td><td class="mono">${fmtClock(r.signed_in_at)}</td>
         <td class="mono ${live ? '' : 'amber'}" data-ago="${r.last_seen}"></td><td>${pl ? (pl.here.map((v) => esc(v.team.name)).join(', ') || (pl.next ? `<span class="muted">next: ${esc(pl.next.v.team.name)}</span>` : '<span class="muted">—</span>')) : '—'}</td>
-        <td class="num"><button class="sm ghost" data-volout="${r.id}">Sign out</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nobody signed in yet.</td></tr>'}
+        <td class="num" style="white-space:nowrap">${r.post !== 'DESK' ? `<button class="sm" data-volmove="${r.id}">Move</button> ` : ''}<button class="sm ghost" data-volout="${r.id}">Sign out</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nobody signed in yet.</td></tr>'}
       </tbody></table>
       ${recentOut.length ? `<div class="mono muted" style="font-size:12px;margin-top:6px">Signed out: ${recentOut.map((r) => `${esc(r.name)} (${esc(r.post)}, ${fmtClock(r.signed_out_at)})`).join(' · ')}</div>` : ''}
       ${POSTS.filter((p) => !closed.has(p) && !onDuty(store, p, t).length).length ? `<div class="mono amber" style="font-size:12px;margin-top:6px">No volunteer at: ${POSTS.filter((p) => !closed.has(p) && !onDuty(store, p, t).length).join(', ')}</div>` : ''}
     </div>
-
-    ${rotationPanelHtml(store)}
 
     <div class="panel plain scroll-x"><div class="row between"><h3 class="display">All teams · timings · ${tv.length}</h3>
       <div class="seg-ctl">${[['all', 'All'], ['notstarted', 'Yet to start'], ['racing', 'Racing'], ['paused', 'Paused'], ['finished', 'Finished'], ['noshow', 'No-show'], ['dq', 'DQ']].map(([k, l]) => `<button data-tf="${k}" class="${tFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div></div>
@@ -223,7 +220,20 @@ export function renderControl(pane, c) {
     saveCfg({ sim_day: e.target.day.value, sim_start: e.target.start.value || null, sim_date: iso }, 'Saved');
   });
   $('#autoplay', pane)?.addEventListener('click', () => toggleAutoplay(ctx));
-  if ($('#rotp', pane)) bindRotationPanel($('#rotp', pane), ctx);
+  // Only the admin moves a volunteer to another post. Their phone follows by itself.
+  $$('[data-volmove]', pane).forEach((b) => b.addEventListener('click', async () => {
+    const r = store.station_presence.get(b.dataset.volmove);
+    if (!r || r.signed_out_at) return;
+    const opts = POSTS.filter((p) => p !== r.post).map((p) => { const on = onDuty(store, p, now()).map((x) => x.name); return [p, `${p} · ${on.length ? on.join(', ') : 'nobody there'}`]; });
+    const a = await prompt2({ title: `Move ${r.name} (now at ${r.post})`, submit: 'Move', fields: [{ name: 'p', label: 'New post', type: 'select', value: opts[0][0], options: opts }] });
+    if (!a || !a.p) return;
+    const pl = allPlans(store, store.views(now()), now())[r.post];
+    if (pl?.here.length && !confirm(`${r.post} has ${pl.here.map((v) => v.team.name).join(', ')} on it right now. Move ${r.name} anyway?`)) return;
+    const { error } = await sb.rpc('admin_move_volunteer', { p_presence: r.id, p_post: a.p });
+    if (error) return toast(errMsg(error), true);
+    toast(`${r.name} moved ${r.post} → ${a.p}. Their phone switches by itself.`);
+    store.loadAll();
+  }));
   $$('[data-volout]', pane).forEach((b) => b.addEventListener('click', async () => {
     const r = store.station_presence.get(b.dataset.volout);
     if (!r || !confirm(`Sign ${r.name} out of ${r.post}? Their phone goes back to the post list.`)) return;
