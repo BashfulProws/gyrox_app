@@ -94,7 +94,7 @@ async function step() {
     const pv = pausedTeam && views.find((v) => v.team.id === pausedTeam && v.openPause && free(v.openPause.post || ''));
     if (pv && t - new Date(pv.openPause.paused_at).getTime() > 60000) { await rpc('resume_team', { p_code: pv.team.code }); acted++; }
     const onS3 = views.find((v) => v.current?.seq === 5 && free(v.current.post));
-    if (!penTeam && onS3) { penTeam = onS3.team.id; await rpc('add_penalty', { p_code: onS3.team.code, p_seconds: 10, p_reason: 'Incomplete laps or reps (auto-play)', p_post: onS3.current.post }); acted++; }
+    if (!penTeam && onS3) { penTeam = onS3.team.id; await rpc('add_penalty', { p_code: onS3.team.code, p_seconds: 10, /* = PENALTY_SEC */ p_reason: 'Incomplete laps or reps (auto-play)', p_post: onS3.current.post }); acted++; }
 
     status = `${views.filter((v) => v.raceStart && v.status !== 'finished').length} on course`;
     if (acted) await store.loadAll().catch(() => {});

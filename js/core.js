@@ -16,6 +16,7 @@ export const SEQS = [1, 2, 3, 4, 5, 6, 7, 8].map((seq) => {
   const run = seq % 2 === 0;
   return { seq, n, run, short: run ? `R${n}` : `S${n}`, name: run ? `1 km Run ${n}` : STATIONS[n - 1], posts: run ? [`R${n}`] : [`A${n}`, `B${n}`] };
 });
+export const PENALTY_SEC = 10; // every penalty is 10 seconds (Goutam, 12 Dec)
 export const POSTS = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'R1', 'R2', 'R3', 'R4'];
 export const seqForPost = (p) => (p[0] === 'R' ? +p[1] * 2 : +p[1] * 2 - 1);
 export const CATS = { men: 'Men', women: 'Women', mixed: 'Mixed' };
