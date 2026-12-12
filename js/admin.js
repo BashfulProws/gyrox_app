@@ -7,6 +7,7 @@ import { renderProjector } from './projector.js';
 import { renderControl } from './control.js';
 import { startNotify, alertBarHtml, bindAlertBar, renderAlerts } from './notify.js';
 import { cfgOf } from './sched.js';
+import { startAutoPush } from './backup.js';
 
 const app = $('#app');
 const bar = $('#bar');
@@ -34,6 +35,7 @@ async function boot() {
   store = createStore({ onChange: () => render(), extra: [...extraTables, 'events', 'station_presence'] });
   startLoop({ store, me, render, openTeam });
   startNotify({ store, me, render, openTeam });
+  startAutoPush(store);
   await store.loadAll().catch((e) => toast(errMsg(e), true));
   render();
   setInterval(tick, 200);
@@ -50,7 +52,7 @@ function renderBar() {
 }
 
 // Live work first; setup and testing last. (The old Course tab duplicated the station map in Control centre.)
-const TABS = [['control', 'Control centre'], ['alerts', 'Alerts'], ['race', 'Race control'], ['staff', 'Volunteers'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['proj', 'Projector'], ['audit', 'Audit log'], ['settings', 'Beta reset']];
+const TABS = [['control', 'Control centre'], ['alerts', 'Alerts'], ['race', 'Race control'], ['staff', 'Volunteers'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['proj', 'Projector'], ['audit', 'Audit log'], ['settings', 'Backup & reset']];
 
 // Live updates re-draw the page every few seconds. Carry over anything the admin has typed or
 // picked but not saved yet (e.g. the Category dropdown in "Register a team"), so it is not reset.

@@ -7,6 +7,7 @@ import { sb, now, SEQS, seqForPost, fmt, fmtClock, segLabel, $, $$, esc, toast, 
 import { cfgOf, deskState, hhmm, todayDay } from './sched.js';
 import { allPlans, onDuty, staleDuty, closedPosts } from './alloc.js';
 import { setClosed } from './notify.js';
+import { backupNow, sheetUrl, setSheetUrl, lastSent, pushToSheet } from './backup.js';
 
 let ctx = null;
 let tFilter = localStorage.getItem('gyrox.cc.tf') || 'all';
@@ -22,6 +23,23 @@ function phase(v, t, cfg) {
   return 'notstarted';
 }
 const PH = { notstarted: ['Yet to start', ''], racing: ['Racing', 'lime'], paused: ['Paused', 'amber'], finished: ['Finished', 'cyan'], dq: ['DQ', 'red'], noshow: ['No-show', 'red'] };
+
+function backupPanel() {
+  const url = sheetUrl();
+  const ls = lastSent();
+  return `<div class="panel">
+    <h3 class="display">Backup</h3>
+    <p class="mono muted" style="font-size:12px;margin:6px 0 10px">Download every race record (runs with their own IDs, results, penalties, pauses, teams, volunteers) as one Excel file. Opens offline. Do it before the event, at the break and at the end.</p>
+    <div class="row"><button class="primary" id="backupnow">Backup now (Excel)</button>
+      <a class="btn" href="paper-fallback.html" target="_blank">Paper sheet to print</a></div>
+    <div style="margin-top:14px"><div class="label">Copy to a Google Sheet every 3 minutes</div>
+      <p class="mono muted" style="font-size:12px;margin:6px 0 8px">Needs internet and this admin page open on this PC. It is a copy to read from, not a second live system. The address is kept only in this browser. Setup: tools/backup-sheet/Code.gs.</p>
+      <form id="sheetf" class="row" style="align-items:flex-end" data-keep>
+        <label class="f grow"><span class="label">Sheet address</span><input name="u" value="${esc(url)}" placeholder="https://script.google.com/macros/s/…/exec?key=…" autocomplete="off"></label>
+        <button>Save</button><button type="button" id="sheetnow" ${url ? '' : 'disabled'}>Send now</button></form>
+      <div class="mono muted" style="font-size:12px;margin-top:6px">${url ? (ls ? `Last sent ${fmtClock(new Date(ls).toISOString())} (handed to Google; the sheet's Info tab shows when it arrived)` : 'Not sent yet') : 'Off'}</div></div>
+  </div>`;
+}
 
 // Beta-only full reset. Shown only while the board is not live; the RPC refuses too.
 function isBeta(store) {
@@ -93,7 +111,7 @@ export function renderControl(pane, c, section = 'live') {
     .sort((a, b) => (a.team.day ?? 9) - (b.team.day ?? 9) || (ts(a.team.report_at) ?? 9e15) - (ts(b.team.report_at) ?? 9e15) || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || a.team.name.localeCompare(b.team.name));
 
   const parts = {
-    settings: `${betaPanel(store) || '<div class="panel plain"><h3 class="display">Beta reset</h3><p class="mono muted" style="font-size:12px">Hidden: the event is live.</p></div>'}`,
+    settings: `${backupPanel()}${betaPanel(store) || '<div class="panel plain"><h3 class="display">Beta reset</h3><p class="mono muted" style="font-size:12px">Hidden: the event is live.</p></div>'}`,
     live: `    <div class="row between" style="margin-bottom:10px">
       <div class="row cc-stats">${stat(cnt.expected, 'Not arrived')}${stat(cnt.late, 'Late', 'red')}${stat(cnt.arrived, 'Arrived, waiting', 'amber')}${stat(cnt.racing, 'Racing', 'lime')}${stat(cnt.paused, 'Paused', 'amber')}${stat(cnt.finished, 'Finished', 'cyan')}${stat(cnt.noshow, 'No-show / DQ', 'red')}</div>
       <div class="seg-ctl">${[['today', `Today${today ? ' (Day ' + today + ')' : ''}`], ['1', 'Day 1'], ['2', 'Day 2'], ['all', 'All']].map(([k, l]) => `<button data-ccday="${k}" class="${tDay === k ? 'active' : ''}">${l}</button>`).join('')}</div>
@@ -132,6 +150,16 @@ export function renderControl(pane, c, section = 'live') {
     if (c2 && !confirm(`Close ${p}? Teams due there will need a lane switch (your approval) or must wait.`)) return;
     setClosed(p, c2);
   }));
+  $('#backupnow', pane)?.addEventListener('click', () => toast(`Saved ${backupNow(store)} to your downloads`));
+  $('#sheetf', pane)?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const u = e.target.u.value.trim();
+    if (u && !/^https:\/\/script\.google\.com\//.test(u)) return toast('That is not a Google Apps Script address', true);
+    setSheetUrl(u); toast(u ? 'Saved on this PC' : 'Sheet copy off'); ctx.render();
+  });
+  $('#sheetnow', pane)?.addEventListener('click', async () => {
+    try { await pushToSheet(store); toast('Sent to Google'); ctx.render(); } catch (e) { toast('Could not send: ' + errMsg(e), true); }
+  });
   $('#betareset', pane)?.addEventListener('click', async () => {
     if (!isBeta(store)) return toast('The event is live: reset is disabled', true);
     const r = prompt('BETA RESET: wipes all progress on every page (times, check-ins, lanes, penalties, alerts, sign-ins). Teams and logins stay. Type RESET to confirm.');
