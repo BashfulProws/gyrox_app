@@ -30,6 +30,27 @@ body.touring main { padding-bottom: 380px; }
 .pgrid div { font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); border-left: 3px solid var(--lime); padding: 6px; border-radius: 2px; }
 .pgrid div.un { border-left-color: var(--red); color: var(--red); }
 .pgrid div.me { background: #1f2606; }
+.ix h2 { margin: 4px 0 6px; }
+.ix p, .ix li { font-size: 15px; line-height: 1.45; }
+.ix ul { margin: 6px 0 0; padding-left: 18px; }
+.ix li { margin: 4px 0; }
+.ix .sec { border-left: 3px solid var(--lime); padding: 2px 0 2px 12px; margin: 18px 0; }
+.ix .sec.s-amber { border-left-color: var(--amber); }
+.ix .sec.s-red { border-left-color: var(--red); }
+.flow { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
+.flow .st { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; background: var(--panel); }
+.flow .st b { font-family: var(--mono); min-width: 64px; color: var(--lime); }
+.flow .st.run { border-style: dashed; }
+.flow .st.run b { color: var(--cyan, #3ad7ff); }
+.flow .ar { text-align: center; color: var(--muted); font-size: 12px; line-height: 1; }
+.lanes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; margin: 10px 0 4px; }
+.lanes .ln { display: grid; gap: 4px; }
+.lanes .ln div { font-family: var(--mono); font-size: 13px; border: 1px solid var(--line); border-left: 3px solid var(--lime); padding: 6px 8px; border-radius: 2px; }
+.lanes .cap { grid-column: 1 / -1; font-family: var(--mono); font-size: 11px; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
+.roles { display: grid; gap: 6px; margin-top: 8px; }
+.roles div { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; font-size: 14px; }
+.roles b { display: block; font-family: var(--mono); color: var(--lime); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 2px; }
+.mocklogin input { pointer-events: none; opacity: .8; }
 </style>
 </head>
 <body>
@@ -57,6 +78,9 @@ const isRun = (p) => p[0] === 'R';
 const seqFor = (p) => (isRun(p) ? +p[1] * 2 : +p[1] * 2 - 1);
 const stationName = (p) => (isRun(p) ? `1 km Run ${p[1]}` : STATIONS[+p[1] - 1]);
 const shortName = (p) => (isRun(p) ? `R${p[1]}` : `S${p[1]}`);
+// The post a team is on just before this one (runs follow stations, stations follow the previous run).
+const prevPost = (p) => (isRun(p) ? 'A' + p[1] : 'R' + (+p[1] - 1));
+const nextPosts = (p, lane) => (isRun(p) ? (+p[1] < 4 ? lane + (+p[1] + 1) : 'Finish') : 'R' + p[1]);
 const NAMES = ['Falcons', 'Tigers', 'Wolves', 'Eagles', 'Sharks', 'Cobras', 'Panthers', 'Rhinos', 'Hawks', 'Lions', 'Bears', 'Jaguars'];
 const MEMBERS = ['Asha · Dev', 'Mira · Karan', 'Zoya · Neel', 'Ira · Veer', 'Tara · Rohan', 'Anya · Kabir'];
 const PENALTY_REASONS = ['Early tag', "Tag/switch at Farmer's Carry or run", 'No arm band', 'Incomplete laps or reps', 'Technique not followed', 'Left the marked route', 'Lighter load', 'Unsafe handling of weights', 'Interfering with other teams'];
@@ -126,8 +150,8 @@ function alertMe(kind) { if (navigator.vibrate) navigator.vibrate(kind === 'high
 const S = {
   post: '', name: 'Demo Volunteer', signedIn: false,
   teams: [], doneId: null, focusId: null, tid: 0, spawned: 0,
-  started: 0, finished: 0, spawnAt: 0, busyAt: 0, penAt: 0, rot: null, rotDone: false, shiftAt: 0, shiftShown: false,
-  uncovered: new Set(['B3']), feed: [], myUncovered: null,
+  started: 0, finished: 0, spawnAt: 0, busyAt: 0, penAt: 0, moved: null, movedDone: false, shiftAt: 0, shiftShown: false,
+  uncovered: new Set(['B3']), feed: [], myUncovered: null, screen: null,
 };
 let tour = { open: false, i: 0 };
 const seen = () => { try { return localStorage.getItem('gyroxdemo.seen') === '1'; } catch { return false; } };
@@ -140,7 +164,7 @@ function mkTeam(etaMs) {
   const seq = seqFor(S.post);
   return { id: 't' + n, name: 'Demo ' + NAMES[n % NAMES.length], members: MEMBERS[n % MEMBERS.length], lane: S.post[0] === 'B' ? 'B' : 'A',
     state: 'onway', eta: now() + etaMs, dueAt: 0, raceStart: seq > 1 ? now() - (seq - 1) * 210000 - 30000 : null,
-    pausedMs: 0, segPaused: 0, pause: null, segStart: null, segMs: null, doneAt: 0, pens: [], from: seq > 1 ? (seq - 1 === 1 ? 'S1' : shortName(seq - 1)) : 'MPH' };
+    pausedMs: 0, segPaused: 0, pause: null, segStart: null, segMs: null, doneAt: 0, pens: [], from: seq > 1 ? prevPost(S.post) : '' };
 }
 const byId = (id) => S.teams.find((t) => t.id === id);
 const parentMs = (v, t = now()) => (v.raceStart ? (v.pause ? v.pause.at : t) - v.raceStart - v.pausedMs + v.pens.reduce((a, p) => a + p.s * 1000, 0) : null);
@@ -213,7 +237,7 @@ function nextTeam() { S.focusId = null; S.doneId = null; render(); }
 // ---------- sign in / posts ----------
 async function pickPost(p) {
   S.post = p; S.teams = []; S.doneId = null; S.focusId = null; S.spawned = 0; S.started = 0; S.finished = 0; S.busyAt = 0; S.penAt = 0;
-  S.rot = null; S.rotDone = false; S.shiftShown = false; S.shiftAt = 0; S.spawnAt = now() + 4000; S.myUncovered = null;
+  S.moved = null; S.movedDone = false; S.shiftShown = false; S.shiftAt = 0; S.spawnAt = now() + 4000; S.myUncovered = null;
   if (!tour.open) {
     const r = await ask({ title: `Sign in at ${p}`, submit: 'Sign in', fields: [{ name: 'n', label: 'Your name (type anything)', value: S.name }] });
     if (r && r.n.trim()) { S.name = r.n.trim(); S.signedIn = true; toast(`Signed in at ${p} as ${S.name}`); log('normal', `${S.name} signed in at ${p}`); }
@@ -221,31 +245,30 @@ async function pickPost(p) {
   } else { S.signedIn = true; log('normal', `${S.name} signed in at ${p}`); }
   S.uncovered.delete(p);
   render(); window.scrollTo({ top: 0 });
-  if (tour.open && tour.i === 1) setTimeout(() => go(tour.i + 1), 150);
+  if (tour.open && tour.i === 2) setTimeout(() => go(tour.i + 1), 150);
 }
-function leavePost() { S.post = ''; S.teams = []; render(); }
 
 function handover() {
   const p = S.post; if (!p) return;
-  S.uncovered.add(p); S.myUncovered = p; S.post = ''; S.teams = []; S.signedIn = false; S.shiftAt = 0; S.shiftShown = false; S.rot = null;
-  toast('Signed out. The next volunteer signs in on their phone.');
+  S.uncovered.add(p); S.myUncovered = p; S.post = ''; S.teams = []; S.signedIn = false; S.shiftAt = 0; S.shiftShown = false; S.moved = null;
+  toast('Shift ended. The next volunteer signs in on their phone.');
   log('high', `${p} is UNCOVERED: ${S.name} ended their shift (hand over)`); alertMe('high');
   setTimeout(() => { S.uncovered.delete(p); if (S.myUncovered === p) S.myUncovered = null; log('normal', `Riya signed in at ${p} · covered again`); render(); }, 9000);
   render(); window.scrollTo({ top: 0 });
 }
-function rotationMove() {
-  const m = S.rot; if (!m) return;
-  if (!postClear()) { toast(`${S.post} is not clear yet`, true); return; }
-  const old = S.post;
-  log('normal', `Rotation round 1: ${S.name} moved ${old} → ${m.to}, Riya took over ${old}`);
-  S.post = m.to; S.teams = []; S.doneId = null; S.focusId = null; S.rot = null; S.rotDone = true; S.spawnAt = now() + 5000; S.spawned = 0; S.started = 0; S.finished = 0; S.busyAt = 0; S.penAt = 0;
-  S.shiftAt = now() + 40000; S.shiftShown = false;
-  toast(`You are now at ${S.post}`); render(); window.scrollTo({ top: 0 });
+// Only the admin moves a volunteer. The phone switches by itself and says so.
+function adminMove() {
+  const old = S.post, to = S.post[0] + ((+S.post[1] % 4) + 1);
+  log('high', `Admin moved ${S.name} ${old} → ${to} · Riya covers ${old}`);
+  S.post = to; S.teams = []; S.doneId = null; S.focusId = null; S.movedDone = true; S.moved = { from: old, to, until: now() + 60000 };
+  S.spawnAt = now() + 6000; S.spawned = 0; S.started = 0; S.finished = 0; S.busyAt = 0; S.penAt = 0;
+  S.shiftAt = now() + 40000; S.shiftShown = false; S.uncovered.delete(to);
+  alertMe('high'); toast(`The admin moved you from ${old} to ${to}`); render(); window.scrollTo({ top: 0 });
 }
 
 // ---------- director: makes the world move by itself ----------
 function director() {
-  if (!S.post || tour.open) return;
+  if (!S.post || tour.open || S.screen) return;
   const t = now(); let ch = false;
   for (const v of S.teams) {
     if (v.state === 'onway' && v.pauseAuto && t >= v.pauseAuto && v.pause) { resumeTeam(v); v.pauseAuto = 0; ch = true; }
@@ -255,7 +278,7 @@ function director() {
     if (v.state === 'done' && t - v.doneAt > 35000) { S.teams = S.teams.filter((x) => x !== v); if (S.doneId === v.id) S.doneId = null; ch = true; }
   }
   const live = S.teams.filter((v) => v.state !== 'done');
-  if (!S.rot && live.length < 2 && t >= S.spawnAt) {
+  if (live.length < 2 && t >= S.spawnAt) {
     const v = mkTeam(13000); S.spawned++;
     if (S.spawned === 2) { v.pause = { at: t, reason: 'Delay at the previous post' }; v.pauseAuto = t + 16000; v.eta = t + 20000; }
     S.teams.push(v); S.spawnAt = t + 26000; alertMe('normal'); ch = true;
@@ -266,10 +289,7 @@ function director() {
     S.penAt = 0; const v = onTeams()[0]; v.pens.push({ s: 10, r: 'Early tag' });
     toast(`Referee added +10s to ${v.name} (Early tag)`); log('normal', `${S.post}: referee penalty +10s ${v.name} · Early tag`); alertMe('normal'); ch = true;
   }
-  if (!S.rot && !S.rotDone && S.finished >= 2) {
-    const n = (+S.post[1] % 4) + 1;
-    S.rot = { to: S.post[0] + n }; alertMe('high'); toast('New posting from the admin: see the banner at the top'); log('normal', `Rotation round 1 approved: ${S.name} ${S.post} → ${S.rot.to}`); ch = true;
-  }
+  if (!S.movedDone && S.finished >= 2 && !onTeams().length) { adminMove(); return; }
   if (S.shiftAt && !S.shiftShown && t >= S.shiftAt) { S.shiftShown = true; alertMe('high'); log('normal', `Riya is waiting at ${S.post} to take over from ${S.name}`); ch = true; }
   if (ch) render();
 }
@@ -277,28 +297,36 @@ function director() {
 // ---------- rendering ----------
 function renderBar() {
   $('#bar').innerHTML = `<a class="brand" href="#" onclick="return false">GYRO<b>X</b></a><span class="spacer"></span>
+    <span class="conn ok" title="Live connection"></span>
     <button class="chip" id="guide" style="padding:6px 10px">Guide</button>
-    ${S.post ? `<button class="chip lime" id="chpost" style="padding:6px 10px">${S.post}</button>` : ''}
+    ${S.post ? `<span class="chip lime" style="padding:6px 10px">${S.post}</span>` : ''}
     <button class="chip" id="me" style="padding:6px 10px">${esc(S.signedIn ? S.name : S.post ? S.name + ' · not signed in' : 'Demo Volunteer')}</button>`;
-  $('#guide').onclick = () => startTour(0);
-  $('#chpost')?.addEventListener('click', leavePost);
-  $('#me').onclick = () => modal(`<h3 class="display">${esc(S.name)}</h3><p class="label" style="margin:8px 0 16px">volunteer · demo account</p><div class="stack">
+  $('#guide').onclick = () => modal(`<h3 class="display">Guide</h3><div class="stack" style="margin-top:14px">
+    <button id="g1" class="primary">1 · How the event works</button><button id="g2">2 · How the volunteer app works</button>
+    <button id="g3">3 · Questions for the meeting</button><button data-close class="ghost">Close</button></div>`, (el, close) => {
+    $('#g1', el).onclick = () => { close(); showScreen('intro'); };
+    $('#g2', el).onclick = () => { close(); S.screen = null; startTour(0); };
+    $('#g3', el).onclick = () => { close(); showScreen('questions'); };
+  });
+  $('#me').onclick = () => modal(`<h3 class="display">${esc(S.name)}</h3><p class="label" style="margin:8px 0 16px">volunteer · @volunteer1 (demo)</p><div class="stack">
     ${S.post ? `<button id="ho" class="warn">End my shift at ${S.post} (hand over)</button>` : ''}
-    <button id="rg">Replay the guide</button><button data-close class="ghost">Close</button></div>`, (el, close) => {
+    <button id="mode">Switch to advanced view</button>
+    <button id="so" class="danger">Sign out</button><button data-close class="ghost">Close</button></div>`, (el, close) => {
     $('#ho', el)?.addEventListener('click', () => { close(); handover(); });
-    $('#rg', el).addEventListener('click', () => { close(); startTour(0); });
+    $('#mode', el).addEventListener('click', () => { close(); toast('The advanced view is for station leads. The demo shows the normal (simple) view that volunteers use.'); });
+    $('#so', el).addEventListener('click', () => { close(); toast('In the real app this logs you out. Always End my shift first.'); });
   });
 }
 
 function picker() {
   app.dataset.shell = '';
   const row = (l, title) => `<div class="label" style="margin:16px 0 8px">${title}</div><div class="posts">${[1, 2, 3, 4].map((n) => `<button data-post="${l}${n}">${l}${n}</button>`).join('')}</div>`;
-  app.innerHTML = `${S.myUncovered ? `<div class="demonote">You ended your shift. The admin now sees ${S.myUncovered} as UNCOVERED until the next volunteer signs in (the demo does that in a few seconds). Pick a post to carry on.</div>` : ''}
-    <div class="panel"><div class="label lime">Step 1</div><h2 class="display" style="margin:6px 0 4px">Where are you posted?</h2>
-    <p class="muted mono" style="font-size:13px">A and B are the two lanes of each station. R1–R4 are the 1 km runs (you walk with the team).</p>
+  app.innerHTML = `${S.myUncovered ? `<div class="demonote">You ended your shift. The admin now sees ${S.myUncovered} as UNCOVERED until the next volunteer signs in (the demo does that in a few seconds). Pick a post to carry on (in the real app you pick the post the admin gives you).</div>` : ''}
+    <div class="panel"><div class="label lime">Sign in</div><h2 class="display" style="margin:6px 0 4px">Where has the admin posted you?</h2>
+    <p class="muted mono" style="font-size:13px">Pick the post the admin gave you. You stay on it all shift; only the admin can move you. A and B are the two lanes of each station. R1–R4 are the 1 km runs (you walk with the team).</p>
     ${row('A', 'Lane A · stations 1–4')}${row('B', 'Lane B · stations 1–4')}${row('R', 'Runs · after each station')}
     <div class="label" style="margin-top:16px">${STATIONS.map((s, i) => `${i + 1} ${esc(s)}`).join(' · ')}</div></div>
-    <div class="demonote">Demo tip: try an A post, then come back and try an R post. Each has its own flow.</div>`;
+    <div class="demonote">Demo tip: try an A post, then tap your name → End my shift and try an R post. Each has its own flow.</div>`;
   $$('button[data-post]', app).forEach((b) => b.addEventListener('click', () => pickPost(b.dataset.post)));
 }
 
@@ -317,16 +345,14 @@ function chipFor(v) {
   return `<span class="chip">Moving to ${shortName(S.post)}</span>`;
 }
 
-function rotationHtml() {
-  const m = S.rot; if (!m) return '';
-  const clear = postClear();
-  const busyWith = onTeams()[0]?.name || dueTeams()[0]?.name || S.teams.find((t) => t.state === 'onway')?.name;
-  return `<div class="v-alert changed" id="rotbox"><div class="label amber">Rotation · round 1</div><div class="big">Your new posting: ${m.to}</div>
-    <div class="mono" style="font-size:13px;margin:4px 0 10px">Riya takes over ${S.post}. ${clear ? 'Your post is clear: move now.' : `Finish with ${esc(busyWith || 'the current team')} first. The button unlocks when ${S.post} has no team on it or on the way.`}</div>
-    <button class="${clear ? 'primary' : 'ghost'} big" data-rotmove ${clear ? '' : 'disabled'} style="width:100%">${clear ? `Move now → ${m.to}` : 'Waiting for a clear post'}</button></div>`;
+function movedHtml() {
+  const m = S.moved; if (!m || now() > m.until || m.to !== S.post) return '';
+  return `<div class="v-alert changed" id="movedbox"><div class="label amber">Moved by the admin</div><div class="big">You are now at ${m.to}</div>
+    <div class="mono" style="font-size:13px;margin:4px 0 8px">The admin moved you from ${m.from}. Go to ${m.to} now. You did not have to tap anything.</div>
+    <button class="sm ghost" data-movedok>OK</button></div>`;
 }
 function shiftHtml() {
-  if (!S.shiftShown || S.rot) return '';
+  if (!S.shiftShown) return '';
   const clear = postClear();
   return `<div class="v-alert" id="shiftbox"><div class="label lime">Shift change</div><div class="big">Riya is here to take over</div>
     <div class="mono" style="font-size:13px;margin:4px 0 10px">${clear ? `${S.post} is clear. Hand over now: Riya signs in and you are free.` : `Finish with the current team first. You can also tap your name above, then “End my shift”.`}</div>
@@ -354,7 +380,8 @@ function bigCard(v) {
     <div class="s-clock" data-tid="${id}" data-k="seg">--:--</div>${total}${run ? '<div class="mono muted" style="font-size:12px;margin-bottom:8px">You are escorting this team on the 1 km run.</div>' : ''}
     <button class="danger huge" id="stopbtn" data-act="stop" data-id="${id}">Stop</button>${extras}${pen}</div>`;
   if (v.state === 'done') return `<div class="s-card done">${head('Done ✓', 'cyan')}<div class="s-clock cyan">${fmt(v.segMs)}</div><div class="s-total">Time on ${S.post}</div>
-    <button class="primary huge" data-next>Next team</button>${extras}${pen}</div>`;
+    <button class="primary huge" data-next>Next team</button>
+    <div class="mono muted" style="font-size:13px;margin-top:12px">Next for this team: ${nextPosts(S.post, v.lane)}</div>${extras}${pen}</div>`;
   if (v.state === 'due') {
     if (stationBusy()) return waitCard(v);
     return `<div class="s-card ready">${head(run ? 'At the MPH door · walk out with them, tap Start when they leave MPH' : 'Up next · tap Start on the signal', 'green')}${v.raceStart ? total : ''}
@@ -373,8 +400,10 @@ function waitCard(v) {
 }
 
 function render() {
-  renderBar(); renderAdmin();
+  renderBar();
   document.body.classList.toggle('touring', tour.open);
+  if (S.screen) { renderScreen(); $('#adminwrap').innerHTML = ''; return; }
+  renderAdmin();
   if (!S.post) { picker(); tourReposition(); return; }
   const t = now();
   const on = onTeams()[0];
@@ -384,16 +413,14 @@ function render() {
   const main = focus || done || on || dueFree || null;
   if (app.dataset.shell !== 'simple:' + S.post) {
     app.dataset.shell = 'simple:' + S.post;
-    app.innerHTML = `<div class="s-head" id="shead"><span class="display lime" style="font-size:34px">${S.post}</span><span class="display grow" style="font-size:16px">${esc(stationName(S.post))}</span>
-      <button class="sm ghost" id="chg">Change post</button></div><div id="smain"></div><div id="slist"></div>
-      <div class="s-foot"><button class="sm ghost" id="replay">Replay guide</button></div>`;
-    $('#chg').addEventListener('click', leavePost);
-    $('#replay').addEventListener('click', () => startTour(0));
+    app.innerHTML = `<div class="s-head" id="shead"><span class="display lime" style="font-size:34px">${S.post}</span><span class="display grow" style="font-size:16px">${esc(stationName(S.post))}</span></div><div id="smain"></div><div id="slist"></div>
+      <div class="s-foot"><button class="sm ghost" id="adv">Switch to advanced view</button></div>`;
+    $('#adv').addEventListener('click', () => toast('The advanced view is for station leads. The demo shows the normal (simple) view that volunteers use.'));
   }
   const others = S.teams.filter((v) => v !== main && v.state === 'on');
   const dueExtra = isRun(S.post) ? S.teams.filter((v) => v !== main && v.state === 'due') : [];
   const waiting = !isRun(S.post) && stationBusy() ? dueTeams().filter((v) => v !== main) : [];
-  $('#smain').innerHTML = `${rotationHtml()}${shiftHtml()}${incomingHtml(main?.id)}` + (main ? bigCard(main) : `<div class="s-card idle"><div class="s-state">Waiting for a team</div>
+  $('#smain').innerHTML = `${movedHtml()}${shiftHtml()}${incomingHtml(main?.id)}` + (main ? bigCard(main) : `<div class="s-card idle"><div class="s-state">Waiting for a team</div>
     <p class="mono muted" style="margin:8px 0 0">The next team for ${S.post} shows here by itself. If a team turns up that is not shown, ask the admin.</p></div>`) + waiting.map(waitCard).join('');
   const queue = S.teams.filter((v) => v !== main && v.state === 'onway').sort((a, b) => a.eta - b.eta);
   const recent = S.teams.filter((v) => v.state === 'done' && v !== main);
@@ -402,7 +429,7 @@ function render() {
     ${v.state === 'on' ? `<button class="danger" data-act="stop" data-id="${v.id}">Stop</button>` : `<button class="primary" data-act="start" data-id="${v.id}">Start</button>`}</div>`).join('')}` : ''}
     <div class="label" style="margin:18px 0 8px" id="qlabel">Coming to ${S.post} · ${queue.length}</div>
     ${queue.length ? queue.map((v) => `<div class="s-row" data-open="${v.id}"><div class="grow"><b class="display">${esc(v.name)}</b>
-      <div class="mono muted" style="font-size:11px">${v.pause ? 'paused · ' + esc(v.pause.reason) : 'from ' + v.from + ' · ~' + hhmm(v.eta)}</div></div>
+      <div class="mono muted" style="font-size:11px">${v.state === 'due' ? 'arriving now' : v.from ? 'on ' + (v.from[0] === 'A' ? v.lane + v.from[1] : v.from) + ' · ~' + hhmm(v.eta) : '~' + hhmm(v.eta)}${v.pause ? ' · paused' : ''}</div></div>
       <span class="pill ${v.eta - t < 30000 && !v.pause ? 'conf' : ''}">${v.eta - t < 30000 && !v.pause ? 'confirmed' : 'proposed'}</span></div>`).join('') : '<div class="empty">No other team on the way.</div>'}
     ${recent.length ? `<div class="label" style="margin:18px 0 8px">Left ${S.post} recently</div>${recent.map((v) => `<div class="card done"><div class="row between"><span class="display" style="font-size:18px">${esc(v.name)}</span>${chipFor(v)}</div>
       <div class="row between mono" style="margin-top:8px;font-size:13px"><span class="muted">Race</span><span data-tid="${v.id}" data-k="parent">${fmt(parentMs(v))}</span></div><div style="margin-top:8px">${strip(v)}</div></div>`).join('')}` : ''}
@@ -420,7 +447,7 @@ function bind() {
   $$('[data-lanereq]', app).forEach((b) => b.addEventListener('click', () => doLaneReq(byId(b.dataset.lanereq))));
   $$('[data-open]', app).forEach((b) => b.addEventListener('click', () => { S.focusId = b.dataset.open; S.doneId = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }));
   $$('[data-next]', app).forEach((b) => b.addEventListener('click', nextTeam));
-  $$('[data-rotmove]', app).forEach((b) => b.addEventListener('click', rotationMove));
+  $$('[data-movedok]', app).forEach((b) => b.addEventListener('click', () => { S.moved = null; render(); }));
   $$('[data-handover]', app).forEach((b) => b.addEventListener('click', handover));
   $('#issue', app)?.addEventListener('click', doIssue);
 }
@@ -440,11 +467,99 @@ function renderAdmin() {
     ${S.feed.length ? S.feed.slice(0, 8).map((x) => `<div class="feed-row"><span class="tier ${tierOf(x)}">${x.tier}</span><span class="grow">${esc(x.text)}</span><span class="tm">${hhmm(x.at)}</span></div>`).join('') : '<div class="empty">Nothing yet. Start a team or report a problem.</div>'}</div>`;
 }
 
+
+// ---------- "How the event works" and "Questions for the meeting" ----------
+function showScreen(k) { S.screen = k; app.dataset.shell = ''; render(); window.scrollTo({ top: 0 }); }
+const step = (b, t, run = false) => `<div class="st ${run ? 'run' : ''}"><b>${b}</b><span>${t}</span></div>`;
+const ar = '<div class="ar">▼</div>';
+function introHtml() {
+  return `<div class="ix">
+  <div class="panel"><div class="label lime">Part 1 of 3 · read this first</div>
+    <h2 class="display">How the event works</h2>
+    <p class="muted">GYROX 26' · Monday 14 and Tuesday 15 December · 6 PM to midnight. Teams race through 4 stations, with a 1 km run after each one. Read this, then try the volunteer app in Part 2.</p></div>
+
+  <div class="sec"><div class="label lime">1 · The course</div>
+    <ul>
+      <li><b>S1 Burpee Broad Jumps</b> · 80 m</li>
+      <li><b>S2 Weighted Lunges</b> · 20 kg · 80 m</li>
+      <li><b>S3 Farmer's Carry</b> · 200 m · one player</li>
+      <li><b>S4 Spider-Man Crawl</b> · 20 m</li>
+    </ul>
+    <p>After every station the team runs <b>1 km</b> (runs R1 to R4): out of the MPH to the ground and back.</p></div>
+
+  <div class="sec"><div class="label lime">2 · Two lanes</div>
+    <p>The stations are in the MPH, in two lanes side by side: <b>lane A</b> and <b>lane B</b>. Each lane has all four stations, so there are two of every station.</p>
+    <div class="lanes"><div class="cap">MPH</div>
+      <div class="ln"><div>A1 · ${STATIONS[0]}</div><div>A2 · ${STATIONS[1]}</div><div>A3 · ${STATIONS[2]}</div><div>A4 · ${STATIONS[3]}</div></div>
+      <div class="ln"><div>B1 · ${STATIONS[0]}</div><div>B2 · ${STATIONS[1]}</div><div>B3 · ${STATIONS[2]}</div><div>B4 · ${STATIONS[3]}</div></div>
+      <div class="cap">Runs R1–R4 go out to the ground and back</div></div>
+    <p>A team stays in <b>its own lane the whole race</b>. Two teams in the same lane can be at different stations at the same time. Only the admin can move a team to the other lane.</p></div>
+
+  <div class="sec"><div class="label lime">3 · A team's journey</div>
+    <div class="flow">
+      ${step('Desk', 'Registration ticks the team in when it arrives. The admin marks it ready and sends it to the start.')}${ar}
+      ${step('A1 / B1', STATIONS[0])}${ar}${step('R1', '1 km run', true)}${ar}
+      ${step('A2 / B2', STATIONS[1])}${ar}${step('R2', '1 km run', true)}${ar}
+      ${step('A3 / B3', STATIONS[2])}${ar}${step('R3', '1 km run', true)}${ar}
+      ${step('A4 / B4', STATIONS[3])}${ar}${step('R4', '1 km run', true)}${ar}
+      ${step('Finish', 'Back at the MPH after R4. The race clock stops.')}
+    </div>
+    <p>The race clock runs from the first Start to the end of R4. Penalties add time. Every time is tapped by a volunteer, so the result is only as good as your taps.</p></div>
+
+  <div class="sec"><div class="label lime">4 · Who does what</div>
+    <div class="roles">
+      <div><b>Registration desk</b>Ticks each team in on arrival.</div>
+      <div><b>Station volunteers (A1–A4, B1–B4)</b>Stay at their station all night. Tap Start on the signal and Stop when the team finishes. Log penalties and pauses.</div>
+      <div><b>Run volunteers (R1–R4)</b>Walk out with each team from the MPH and back. Start when the team leaves the MPH, Stop when it is back.</div>
+      <div><b>Admin</b>Runs the event from the admin screen: sees every post and every alert, approves lane switches, and is the only one who moves a volunteer to another post.</div>
+    </div>
+    <p>You sign in at the post the admin gives you and stay on it. When your shift ends you hand over (End my shift) and the next volunteer signs in. Never just walk away: the admin sees an empty post at once.</p></div>
+
+  <div class="sec s-amber"><div class="label amber">5 · Late, paused or busy</div>
+    <ul>
+      <li><b>Late team:</b> the admin gets an alert and decides what happens, for example moving the team later in the day. You do nothing; your screen updates by itself.</li>
+      <li><b>Station still busy:</b> the next team waits in its own lane. Tap “Pause clock · station busy” and Resume when the station frees. You can ask the admin for a lane switch, but only the admin decides.</li>
+      <li><b>Pause:</b> if the course is blocked or someone needs a medical check, Pause stops the team's clock. Then pick the reason.</li>
+      <li><b>Penalty:</b> + Penalty adds seconds with a reason (early tag, no arm band, lighter load and so on). The admin sees it at once.</li>
+    </ul></div>
+
+  <div class="sec s-red"><div class="label red">6 · If something goes wrong</div>
+    <p>Tap <b>Report a problem</b> on your screen: equipment broken, station cannot be used, injury, or you need help. The admin gets an alarm straight away and you see when they acknowledge it.</p></div>
+
+  <div class="btns" style="margin:20px 0 8px"><button class="primary huge" id="toapp">Part 2 · Try the volunteer app</button></div>
+  </div>`;
+}
+const QUESTIONS = [
+  'Where exactly is my post, and where does the 1 km run go?',
+  'Who gives the start signal at each station, and what does it look like?',
+  'How many seconds is each penalty, and who has the final say if a referee and I disagree?',
+  'How long is my shift, and who takes over from me?',
+  'What do I do if my phone dies or loses signal in the middle of a team?',
+  'Who do I call for a medical emergency, apart from Report a problem?',
+  'Where do teams wait and warm up before the start?',
+  'What do I do if a team turns up that my screen does not show?',
+];
+function questionsHtml() {
+  return `<div class="ix"><div class="panel"><div class="label lime">Part 3 of 3</div><h2 class="display">Questions for the meeting</h2>
+    <p class="muted">Bring these to the volunteer meeting, plus anything that confused you in the demo.</p>
+    <ul>${QUESTIONS.map((q) => `<li>${esc(q)}</li>`).join('')}</ul></div>
+    <div class="btns" style="margin:16px 0"><button class="primary" id="backdemo">Carry on with the demo</button><button class="ghost" id="reintro">Read Part 1 again</button></div></div>`;
+}
+function renderScreen() {
+  app.dataset.shell = '';
+  app.innerHTML = S.screen === 'intro' ? introHtml() : questionsHtml();
+  $('#toapp')?.addEventListener('click', () => { S.screen = null; window.scrollTo({ top: 0 }); startTour(0); });
+  $('#backdemo')?.addEventListener('click', () => { S.screen = null; S.spawnAt = now() + 4000; render(); window.scrollTo({ top: 0 }); });
+  $('#reintro')?.addEventListener('click', () => showScreen('intro'));
+}
+
 // ---------- guided tour ----------
 const run_ = () => isRun(S.post);
-const mockRot = `<div class="v-alert changed"><div class="label amber">Rotation · round 1</div><div class="big" style="font-size:22px">Your new posting: A2</div><div class="mono" style="font-size:12px;margin:4px 0 8px">Riya takes over A1. Finish with Demo Wolves first.</div><button class="ghost big" disabled style="width:100%;padding:12px">Waiting for a clear post</button></div>`;
+const mockMoved = `<div class="v-alert changed"><div class="label amber">Moved by the admin</div><div class="big" style="font-size:22px">You are now at A2</div><div class="mono" style="font-size:12px;margin:4px 0 8px">The admin moved you from A1. Go to A2 now.</div><button class="sm ghost" disabled>OK</button></div>`;
 const mockShift = `<div class="v-alert"><div class="label lime">Shift change</div><div class="big" style="font-size:22px">Riya is here to take over</div><div class="mono" style="font-size:12px;margin:4px 0 8px">Post is clear. Hand over now.</div><button class="warn big" disabled style="width:100%;padding:12px">End my shift (hand over)</button></div>`;
 const mockBusy = `<div class="s-card ready"><div class="s-state green">Waiting · A1 is busy</div><div class="mono amber" style="font-size:13px;margin:8px 0">A1 is busy with Demo Wolves. This team stays in lane A and waits.</div><button class="warn big" disabled style="width:100%;padding:12px">Pause clock · station busy</button><button class="ghost" disabled style="margin-top:8px;width:100%">Ask admin: switch to lane B</button></div>`;
+const mockLogin = `<div class="panel mocklogin" style="margin:0"><div class="label lime">GYROX · The Health Club</div><h3 class="display" style="margin:6px 0 10px">Volunteer sign in</h3>
+  <div class="stack"><label class="f"><span class="label">Username</span><input value="volunteer1" tabindex="-1"></label><label class="f"><span class="label">Password</span><input type="password" value="••••••••" tabindex="-1"></label><button class="primary" disabled>Sign in</button></div></div>`;
 const mockUncov = `<div class="pgrid" style="margin:0"><div>A1 ✓</div><div>A2 ✓</div><div class="un">A3 UNCOVERED</div><div>A4 ✓</div></div>`;
 
 function ensureTeam(state) {
@@ -459,9 +574,10 @@ function ensureTeam(state) {
   S.focusId = null;
 }
 const STEPS = [
-  { center: true, title: 'Welcome to the GYROX volunteer demo', text: () => 'This is a practice copy of the volunteer app. The teams are made up, nothing you tap is saved or sent, and it cannot touch the real event. This quick guide shows how everything works. After it, tap anything you like.' },
-  { title: 'Pick your post', target: () => '.posts', noNext: true, enter() { S.post = ''; render(); }, text: () => 'A1–A4 and B1–B4 are the station posts (two lanes). R1–R4 are the 1 km runs, where you walk with the team. Tap a post to continue. You can come back and try the other kinds later.' },
-  { title: 'This is your post', target: () => '#shead', enter() { ensureTeam('onway'); render(); }, text: () => run_() ? `You are on ${S.post}, the 1 km run after station ${S.post[1]}. You walk out with each team from the MPH and bring them back. When you sign in, the admin sees your name at this post, so a shift change is easy.` : `You are on ${S.post}, ${stationName(S.post)}, lane ${S.post[0]}. When you sign in, the admin sees your name at this post, so a shift change is easy. “Change post” takes you back to the list.` },
+  { center: true, title: 'Part 2 · the volunteer app', text: () => 'This is a practice copy of the real volunteer page: same screens, same buttons. The teams are made up, nothing you tap is saved or sent, and it cannot touch the real event. This guide shows each part. After it, tap anything you like.' },
+  { center: true, title: 'Log in on your phone', mock: mockLogin, text: () => 'On the day you open the volunteer page and log in with the username and password the admin gives you. (The demo skips this: nothing here needs a login.)' },
+  { title: 'Pick your post', target: () => '.posts', noNext: true, enter() { S.post = ''; render(); }, text: () => 'A1–A4 and B1–B4 are the station posts (two lanes). R1–R4 are the 1 km runs, where you walk with the team. In the real event you pick the post the admin gave you, and you stay on it. Tap a post to continue.' },
+  { title: 'This is your post', target: () => '#shead', enter() { ensureTeam('onway'); render(); }, text: () => run_() ? `You are on ${S.post}, the 1 km run after station ${S.post[1]}. You walk out with each team from the MPH and bring them back. When you sign in, the admin sees your name at this post. You stay here all shift; only the admin can move you.` : `You are on ${S.post}, ${stationName(S.post)}, lane ${S.post[0]}. When you sign in, the admin sees your name at this post. You stay here all shift: there is no button to change post. Only the admin can move you.` },
   { title: 'The next team shows up here', target: () => '#incoming', enter() { ensureTeam('onway'); render(); }, text: () => 'You never look teams up. The team coming to your post appears here by itself, with the time to expect them. “Proposed” can still change, “confirmed” is final. Your phone buzzes and beeps when a team is on its way and again when it is arriving. If the team is replaced you get a flashing “Changed” banner.' },
   { title: run_() ? 'Start when the team leaves MPH' : 'Start on the signal', target: () => '#startbtn', enter() { ensureTeam('due'); render(); }, text: () => run_() ? 'The team is at the MPH door. Walk out with them and tap Start the moment they leave the MPH. This starts their run timer.' : 'The team is at your post. Tap Start when the signal is given. The big timer begins for this station.' },
   { title: 'Timers', target: () => '.s-clock', enter() { ensureTeam('on'); render(); }, text: () => 'The big clock is this station' + (run_() ? '’s run' : '') + ' time. “Total time” under it is the team’s whole race clock. Both run by themselves, you never type a time.' },
@@ -472,10 +588,10 @@ const STEPS = [
   { title: 'Report a problem', target: () => '#issue', enter() { render(); }, text: () => 'Equipment broken, injury, or you need help? Tap this, pick what happened and send. The admin gets an alarm at once and you see when they have acknowledged it.' },
   { title: 'What the admin sees', target: () => '#adminfeed', enter() { log('info', 'Example: this is how your taps appear to the admin'); render(); }, text: () => 'This box is only in the demo. It shows what the admin sees: your start, stop, pause, penalties and reports, and which posts have nobody signed in.' },
   { center: true, title: 'If your station is busy', mock: mockBusy, text: () => 'If the next team arrives while your station is still in use, you will see this. “Pause clock” stops that team’s clock while it waits. “Ask admin” requests a lane switch. Only the admin can approve a switch, so just wait for the answer.' },
-  { center: true, title: 'Rotation: your new posting', mock: mockRot, text: () => 'During the event the admin rotates volunteers between posts. A banner like this appears with a buzz. The Move button unlocks only when your post has no team on it or on the way. Then tap Move now and you are at your new post.' },
+  { center: true, title: 'If the admin moves you', mock: mockMoved, text: () => 'Only the admin decides when someone changes post. If the admin moves you, your phone buzzes, switches to the new post by itself and shows this banner. Just walk to the new post. You never pick a new post yourself.' },
   { center: true, title: 'Shift change and handover', mock: mockShift, text: () => 'When another volunteer comes to take over, tap your name at the top, then “End my shift (hand over)”. They sign in on their own phone. Always hand over, never just walk away.' },
   { center: true, title: 'A post left uncovered', mock: mockUncov, text: () => 'If a post has nobody signed in, the admin sees it in red and finds cover. That is why signing in and handing over matter. In this demo you will see it happen when you end your shift.' },
-  { center: true, title: 'You are ready', last: true, text: () => 'Teams will now keep arriving by themselves: one paused in the queue, a penalty from a referee, a busy station, a rotation, a shift change. If you wait, the demo taps for you. Replay this guide any time with “? Guide”.' },
+  { center: true, title: 'You are ready', last: true, text: () => 'Teams will now keep arriving by themselves: one paused in the queue, a penalty from a referee, a busy station, the admin moving you to another post, a shift change. If you wait, the demo taps for you. Next you get a short list of questions for the meeting. Open everything again any time with “Guide” at the top.' },
 ];
 
 function startTour(i = 0) {
@@ -483,14 +599,16 @@ function startTour(i = 0) {
   go(i);
 }
 function endTour() {
+  const first = !seen();
   tour.open = false; markSeen(); $('#tour').innerHTML = ''; document.body.classList.remove('touring');
-  S.spawnAt = now() + 6000; render();
+  S.spawnAt = now() + 6000;
+  if (first) showScreen('questions'); else render();
 }
 function go(i) {
   if (i < 0) i = 0;
   if (i >= STEPS.length) { endTour(); return; }
   // Steps after “pick a post” need a post.
-  if (i > 1 && !S.post) pickPost('A1');
+  if (i > 2 && !S.post) pickPost('A1');
   tour.i = i; STEPS[i].enter?.(); render(); drawTour();
 }
 function drawTour() {
@@ -528,7 +646,7 @@ window.addEventListener('scroll', tourReposition, { passive: true });
 renderBar(); render();
 setInterval(tick, 200);
 setInterval(director, 700);
-if (!seen()) setTimeout(() => startTour(0), 400);
+if (!seen()) showScreen('intro');
 })();
 </script>
 </body>
