@@ -62,6 +62,20 @@ function simPanel(store, cfg) {
   </div>`;
 }
 
+// Beta-only full reset. Shown only while the board is not live; the RPC refuses too.
+function isBeta(store) {
+  const row = store.board_state?.get(1);
+  return !!row && !row.state?.live;
+}
+function betaPanel(store) {
+  if (!isBeta(store)) return '';
+  return `<div class="panel" style="border-top-color:#ff3b3b">
+    <div class="row between"><div><h3 class="display">Beta reset <span class="chip amber">BETA ONLY</span></h3>
+      <div class="mono muted" style="font-size:12px;margin-top:4px">Wipes ALL progress on every page: timings, check-ins, lanes, pauses, penalties, no-shows, DQs, alerts, rotations, volunteer sign-ins and unsent messages. Teams, report times, logins, settings and the audit log stay. This button disappears and is blocked once the board is switched to Live.</div></div>
+      <button class="danger" id="betareset">Reset everything</button></div>
+  </div>`;
+}
+
 export function renderControl(pane, c) {
   ctx = c;
   const { store } = ctx;
@@ -123,6 +137,7 @@ export function renderControl(pane, c) {
 
   pane.innerHTML = `
     ${simPanel(store, cfg)}
+    ${betaPanel(store)}
     <div class="row between" style="margin-bottom:10px">
       <div class="row">${stat(cnt.expected, 'Not arrived')}${stat(cnt.late, 'Late', 'red')}${stat(cnt.arrived, 'Arrived, waiting', 'amber')}${stat(cnt.racing, 'Racing', 'lime')}${stat(cnt.paused, 'Paused', 'amber')}${stat(cnt.finished, 'Finished', 'cyan')}${stat(cnt.noshow, 'No-show / DQ', 'red')}</div>
       <div class="seg-ctl">${[['today', `Today${today ? ' (Day ' + today + ')' : ''}`], ['1', 'Day 1'], ['2', 'Day 2'], ['all', 'All']].map(([k, l]) => `<button data-ccday="${k}" class="${tDay === k ? 'active' : ''}">${l}</button>`).join('')}</div>
@@ -189,6 +204,16 @@ export function renderControl(pane, c) {
     const { data, error } = await sb.rpc('admin_sim_reset');
     if (error) return toast(errMsg(error), true);
     toast(`Simulation reset: ${data.segments} times wiped, ${data.teams} teams cleared`);
+    store.loadAll();
+  });
+  $('#betareset', pane)?.addEventListener('click', async () => {
+    if (!isBeta(store)) return toast('The event is live: reset is disabled', true);
+    const r = prompt('BETA RESET: wipes all progress on every page (times, check-ins, lanes, penalties, alerts, sign-ins). Teams and logins stay. Type RESET to confirm.');
+    if (r !== 'RESET') return;
+    if (autoplayState().on) toggleAutoplay(ctx);
+    const { data, error } = await sb.rpc('admin_beta_reset');
+    if (error) return toast(errMsg(error), true);
+    toast(`Reset done: ${data.segments} times wiped, ${data.presence} volunteers signed out`);
     store.loadAll();
   });
   $('#simf', pane)?.addEventListener('submit', (e) => {
