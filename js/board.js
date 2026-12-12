@@ -108,7 +108,7 @@ function draw() {
     <div class="lb-row p${it.rank}" data-row="${v.team.id}">
       <div class="lb-rank">${it.rank}</div>
       <div class="lb-main"><div class="lb-name">${esc(v.team.name)}</div></div>
-      <div><div class="lb-time">${fmt(v.totalMs)}</div>${v.penaltySec ? `<div class="lb-pen">incl. +${v.penaltySec}s penalty</div>` : ''}</div>
+      <div><div class="lb-time">${fmt(v.totalMs)}</div>${v.penaltyCount ? `<div class="lb-pen">incl. ${v.penaltyCount} penalt${v.penaltyCount === 1 ? 'y' : 'ies'} · +${v.penaltySec}s</div>` : ''}</div>
     </div>`;
     const div = !divided && finished.length ? '<div class="lb-div">Still racing</div>' : '';
     divided = true;

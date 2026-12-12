@@ -32,9 +32,9 @@ export function collect(store) {
     runs.push([s.id, team(s.team_id)?.name || '', team(s.team_id)?.lane || '', s.seq, SEQS[s.seq - 1]?.name || '', s.post, iso(s.started_at), iso(s.ended_at), sec(st?.ms), s.ended_at ? 'stopped' : 'running', user(s.started_by), user(s.ended_by), v?.penaltySec ?? 0]);
   });
 
-  const results = [['team', 'lane', 'day', 'started', 'finished', 'race_seconds', 'paused_seconds', 'penalty_seconds', 'total_seconds', 'steps_done', 'status']];
+  const results = [['team', 'lane', 'day', 'started', 'finished', 'race_seconds', 'paused_seconds', 'penalty_count', 'penalty_seconds', 'final_seconds', 'steps_done', 'status']];
   [...views.values()].filter((v) => v.raceStart).sort((a, b) => a.raceStart - b.raceStart).forEach((v) => {
-    results.push([v.team.name, v.team.lane || '', v.team.day ?? '', iso(v.raceStart), v.finish ? iso(v.finish) : '', sec(v.parentMs), sec(v.pausedMs), v.penaltySec, sec(v.totalMs), v.doneCount, v.dq ? 'DQ' : v.status]);
+    results.push([v.team.name, v.team.lane || '', v.team.day ?? '', iso(v.raceStart), v.finish ? iso(v.finish) : '', sec(v.parentMs), sec(v.pausedMs), v.penaltyCount, v.penaltySec, sec(v.totalMs), v.doneCount, v.dq ? 'DQ' : v.status]);
   });
 
   const pens = [['penalty_id', 'team', 'post', 'step', 'seconds', 'reason', 'added_at', 'added_by', 'removed_at']];

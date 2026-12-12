@@ -398,3 +398,12 @@ body.calm input, body.calm select, body.calm textarea { border-radius: 8px; }
 body.calm .v-alert .big { text-transform: none; font-weight: 750; }
 body.calm .v1-btns button { font-size: 32px; font-weight: 750; border-radius: 14px; padding: 12px; }
 body.calm .v1-code { font-stretch: 100%; }
+
+/* Volunteer penalty counter: a count and two small buttons, above the pinned Start/Stop. */
+.v1-pen { align-items: center; gap: 10px; }
+.v1-pc { display: flex; align-items: baseline; gap: 10px; flex: 1; }
+.v1-pl { color: var(--muted); font-size: 16px; }
+.v1-pn { font-size: 40px; line-height: 1; font-weight: 750; color: #fff; }
+.v1-pbtn { min-height: 56px; padding: 8px 18px; font-size: 18px; background: #3a2a05; border-color: var(--amber); color: var(--amber); }
+.v1-pundo { min-height: 56px; padding: 8px 14px; font-size: 16px; }
+.v1-pbtn:disabled, .v1-pundo:disabled { opacity: .3; }

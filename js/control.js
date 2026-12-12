@@ -3,7 +3,7 @@
 //   Live counts · station map (on it now, expected next,
 //   volunteer on duty, open/closed) · volunteers · needs attention · all-team timings.
 // ---------------------------------------------------------------------------
-import { sb, now, SEQS, seqForPost, isRun, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg } from './core.js';
+import { sb, now, penCell, SEQS, seqForPost, isRun, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg } from './core.js';
 import { cfgOf, deskState, hhmm, todayDay } from './sched.js';
 import { allPlans, onDuty, staleDuty, closedPosts } from './alloc.js';
 import { setClosed } from './notify.js';
@@ -142,7 +142,7 @@ export function renderControl(pane, c, section = 'top') {
         <td class="mono">${v.team.arrived_at ? hhmm(ts(v.team.arrived_at)) : '—'}</td>
         <td class="mono">${v.raceStart ? fmtClock(new Date(v.raceStart).toISOString()) : '—'}</td>
         ${SEQS.map((s) => { const st = v.segTimes[s.seq]; return `<td class="num ${st?.live ? 'lime' : ''}">${st ? (st.live ? `<span data-tid="${v.team.id}" data-k="seg"></span>` : fmt(st.ms, { tenths: false })) : ''}${st && s.seq % 2 ? `<div class="muted" style="font-size:10px">${esc(st.post)}</div>` : ''}</td>`; }).join('')}
-        <td class="num">${v.pausedMs ? fmt(v.pausedMs, { tenths: false }) : ''}</td><td class="num red">${v.penaltySec ? '+' + v.penaltySec + 's' : ''}</td>
+        <td class="num">${v.pausedMs ? fmt(v.pausedMs, { tenths: false }) : ''}</td><td class="num red">${penCell(v)}</td>
         <td class="mono">${v.finish ? fmtClock(new Date(v.finish).toISOString()) : '—'}</td>
         <td class="num lime">${v.raceStart ? `<span data-tid="${v.team.id}" data-k="total"></span>` : ''}</td>
         <td><span class="chip ${col}">${l}</span>${v.current ? ` <span class="mono muted" style="font-size:11px">${esc(v.current.post)}</span>` : v.status === 'transition' ? ` <span class="mono muted" style="font-size:11px">→ ${segLabel(v.nextSeq)}</span>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="${SEQS.length + 10}" class="empty">No teams.</td></tr>`}

@@ -1,6 +1,6 @@
 import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, rankViews,
-  SEQS, POSTS, STATION_CODES, seqForPost, laneOfPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, watchSession, PENALTY_SEC,
+  penCell, SEQS, POSTS, STATION_CODES, seqForPost, laneOfPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, watchSession, PENALTY_SEC,
 } from './core.js';
 import { renderRace, startLoop, extraTables } from './racecontrol.js';
 import { renderProjector } from './projector.js';
@@ -209,10 +209,10 @@ function printCodes() {
 }
 
 function exportCsv(views) {
-  const head = ['team', 'day', 'members', 'status', 'dq', 'race_time', 'paused', 'penalty_s', 'total', ...SEQS.map((s) => s.short), ...SEQS.slice(0, 7).map((s) => `T${s.short}`)];
+  const head = ['team', 'day', 'members', 'status', 'dq', 'race_time', 'paused', 'penalties', 'penalty_s', 'final_time', ...SEQS.map((s) => s.short), ...SEQS.slice(0, 7).map((s) => `T${s.short}`)];
   const lines = [head.join(',')];
   for (const v of views) {
-    const cells = [v.team.name, v.team.day, v.team.members, v.status, v.dq ? 'yes' : '', fmt(v.parentMs), fmt(v.pausedMs), v.penaltySec, fmt(v.totalMs),
+    const cells = [v.team.name, v.team.day, v.team.members, v.status, v.dq ? 'yes' : '', fmt(v.parentMs), fmt(v.pausedMs), v.penaltyCount, v.penaltySec, fmt(v.totalMs),
       ...SEQS.map((s) => (v.segTimes[s.seq] ? fmt(v.segTimes[s.seq].ms) : '')),
       ...SEQS.slice(0, 7).map((s) => (v.transitions[s.seq] ? fmt(v.transitions[s.seq].ms) : ''))];
     lines.push(cells.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','));
@@ -258,7 +258,7 @@ function refreshTeamModal(force = false) {
       <div class="row"><span class="display" style="font-size:34px">${esc(tm.name)}</span>${statusText(v)}</div></div>
       <button class="ghost sm" data-x>Close</button></div>
     <div class="timers"><div class="timer parent"><div class="label">Race time (net)</div><div class="t" data-tid="${tm.id}" data-k="parent"></div></div>
-      <div class="timer"><div class="label">Total incl. +${v.penaltySec}s</div><div class="t" data-tid="${tm.id}" data-k="total"></div></div></div>
+      <div class="timer"><div class="label">${v.status === 'finished' ? `Final time (race + ${v.penaltyCount} × ${PENALTY_SEC}s)` : `Race time so far · ${v.penaltyCount} penalt${v.penaltyCount === 1 ? 'y' : 'ies'}`}</div><div class="t" data-tid="${tm.id}" data-k="total"></div></div></div>
     <div class="mono muted" style="font-size:12px;margin-bottom:12px">Paused time excluded: ${fmt(v.pausedMs)}</div>
 
     <form id="tform" class="row" style="align-items:flex-end">
@@ -379,7 +379,7 @@ function renderResults(pane) {
   const row = (v, rank) => `<tr class="click" data-team="${v.team.id}">
     <td class="rk ${rank && rank <= 3 ? 'top' : ''}">${rank || ''}</td><td class="tn">${esc(v.team.name)}</td>
     <td>${rank ? '<span class="chip cyan">Finished</span>' : v.dq ? '<span class="chip red">Out</span>' : `${statusText(v)} <span class="muted mono" style="font-size:12px">${v.current ? SEQS[v.current.seq - 1].name : ''}</span>`}</td>
-    <td class="num" data-tid="${v.team.id}" data-k="parent"></td><td class="num red">${v.penaltySec ? '+' + v.penaltySec + 's' : ''}</td>
+    <td class="num" data-tid="${v.team.id}" data-k="parent"></td><td class="num red">${penCell(v)}</td>
     <td class="num ${rank ? 'lime' : ''}">${rank ? `<b>${fmt(v.totalMs)}</b>` : `<span data-tid="${v.team.id}" data-k="total"></span>`}</td></tr>`;
   pane.innerHTML = `
     <div class="row between" style="margin-bottom:14px">
@@ -387,7 +387,7 @@ function renderResults(pane) {
       <div class="row"><a class="btn sm primary" href="board.html" target="_blank">Open on projector ↗</a><button class="sm" id="csv2">Export CSV</button></div>
     </div>
     <div class="panel plain scroll-x"><table class="lbt">
-      <thead><tr><th>#</th><th>Team</th><th>Status</th><th class="num">Race time</th><th class="num">Penalty</th><th class="num">Total</th></tr></thead>
+      <thead><tr><th>#</th><th>Team</th><th>Status</th><th class="num">Race time</th><th class="num">Penalties</th><th class="num">Final time</th></tr></thead>
       <tbody>${[...finished.map((v, i) => row(v, i + 1)), ...onCourse.map((v) => row(v, 0)), ...dq.map((v) => row(v, 0))].join('') || '<tr><td colspan="6" class="empty">No team has started yet.</td></tr>'}</tbody>
     </table></div>`;
   $$('[data-team]', pane).forEach((r) => r.addEventListener('click', () => openTeam(r.dataset.team)));
