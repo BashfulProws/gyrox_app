@@ -52,6 +52,10 @@ Sign-out is enforced by the database, not just the page. Every staff check (`is_
 
 50 accounts, `volunteer1` … `volunteer50`, each with a fixed station (`profiles.station`): volunteer1–48 cycle through the 16 posts (3 per post), volunteer49–50 are DESK (registration desk page). Passwords are random, stored only as bcrypt hashes by Supabase Auth; the list and printable slips are private files, never in this repo. Signing in puts the volunteer on duty at their station; there is no post picker and no moving volunteers.
 
+## Backup
+
+Admin → *Backup & reset*: **Backup now (Excel)** downloads one .xlsx with tabs Runs (one row per run, with its own run ID), Results, Penalties, Pauses, Teams, Volunteers, Info. It opens offline. Optionally set a Google Sheet address (Apps Script, see `tools/backup-sheet/Code.gs`); while the admin page is open on that PC it sends the same tabs every 3 minutes. The address is kept only in that browser, never in the repo or database. It is a copy, not a live fallback, and needs internet. `paper-fallback.html` is a printable A4 sheet for volunteers if everything is down.
+
 ## Schedule import
 
 Admin → Teams → *Import the schedule*: paste `team name, day, report time[, slot]` per line. Teams are matched by name.
