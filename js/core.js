@@ -14,11 +14,17 @@ export const STATIONS = ['Burpee Broad Jumps', 'Weighted Lunges', "Farmer's Carr
 export const SEQS = [1, 2, 3, 4, 5, 6, 7, 8].map((seq) => {
   const n = Math.ceil(seq / 2);
   const run = seq % 2 === 0;
-  return { seq, n, run, short: run ? `R${n}` : `S${n}`, name: run ? `1 km Run ${n}` : STATIONS[n - 1], posts: run ? [`R${n}`] : [`A${n}`, `B${n}`] };
+  return { seq, n, run, short: run ? `R${n}` : `S${n}`, name: run ? `1 km Run ${n}` : STATIONS[n - 1], posts: run ? [`R${n}`, `BR${n}`] : [`A${n}`, `B${n}`] };
 });
 export const PENALTY_SEC = 10; // every penalty is 10 seconds (Goutam, 12 Dec)
-export const POSTS = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'R1', 'R2', 'R3', 'R4'];
-export const seqForPost = (p) => (p[0] === 'R' ? +p[1] * 2 : +p[1] * 2 - 1);
+// Two lanes, each with its own stations and its own 1 km runs: lane A = A1-A4 + R1-R4,
+// lane B = B1-B4 + BR1-BR4. Every station or run a team does is its own record
+// (segments row, unique id) with its own timer, so both lanes run side by side.
+export const POSTS = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'R1', 'R2', 'R3', 'R4', 'BR1', 'BR2', 'BR3', 'BR4'];
+export const isRun = (p) => /R/.test(p || '');
+export const laneOfPost = (p) => (p?.startsWith('BR') ? 'B' : p?.[0] === 'R' ? 'A' : p?.[0]);
+export const runPost = (lane, n) => `${lane === 'B' ? 'BR' : 'R'}${n}`;
+export const seqForPost = (p) => (p.startsWith('BR') ? +p[2] * 2 : p[0] === 'R' ? +p[1] * 2 : +p[1] * 2 - 1);
 export const CATS = { men: 'Men', women: 'Women', mixed: 'Mixed' };
 // Category and day can be blank until a team's details are filled in: show a dash, not "undefined".
 Object.defineProperty(CATS, 'null', { value: '—', enumerable: false });
@@ -129,12 +135,47 @@ export async function signIn(username, password) {
   const { error } = await sb.auth.signInWithPassword({ email: usernameToEmail(username), password });
   if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Wrong username or password' : error.message);
 }
-export async function signOut() { await sb.auth.signOut(); location.reload(); }
+// Sign-out is real: the server deletes this login (auth session) and its refresh
+// token, so the token left in this browser stops working for every read and write.
+export async function signOut() {
+  try { await sb.rpc('sign_me_out'); } catch { /* offline: the local copy is still removed */ }
+  await dropLocal();
+  location.replace(location.pathname);
+}
+async function dropLocal() { try { await sb.auth.signOut({ scope: 'local' }); } catch { /* ignore */ } }
+
+// A session stored in this browser proves nothing by itself: ask the server.
 export async function getProfile() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return null;
-  const { data } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+  const { data: u, error: ue } = await sb.auth.getUser();
+  if (ue && ue.status && ue.status < 500) { await dropLocal(); return null; } // login deleted or expired
+  const { data: alive, error: ae } = await sb.rpc('session_alive');
+  if (!ae && alive === false) { await dropLocal(); return null; }
+  const uid = u?.user?.id || session.user.id;
+  const { data } = await sb.from('profiles').select('*').eq('id', uid).maybeSingle();
   return data;
+}
+
+// Every few seconds (and when the screen wakes up) check that this login still
+// exists. If the admin signed it out, or it was signed out on another device,
+// drop the local copy and go back to the sign-in page. A refresh cannot restore it.
+let watching = false;
+export async function checkSession() {
+  const { data, error } = await sb.rpc('session_alive');
+  if (!error && data === false) await forcedOut();
+}
+async function forcedOut() {
+  await dropLocal();
+  sessionStorage.setItem('gyrox.signedout', '1');
+  location.replace(location.pathname);
+}
+export function watchSession() {
+  if (watching) return;
+  watching = true;
+  setInterval(checkSession, 8000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession(); });
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.replace(location.pathname); });
 }
 
 // ---------------------------------------------------------------------------
@@ -151,7 +192,7 @@ export function createStore({ onChange, withProfiles = true, extra = [] } = {}) 
       sb.from('teams').select('*'), sb.from('segments').select('*'),
       sb.from('pauses').select('*'), sb.from('penalties').select('*'),
     ];
-    if (withProfiles) qs.push(sb.from('profiles').select('id,username,full_name,role,active,created_at'));
+    if (withProfiles) qs.push(sb.from('profiles').select('id,username,full_name,role,active,station,created_at'));
     else qs.push(Promise.resolve({ data: [] }));
     for (const x of extra) qs.push(sb.from(x).select('*'));
     const res = await Promise.all(qs);
@@ -282,16 +323,6 @@ export function prompt2({ title, fields, submit = 'Save', danger = false }) {
   });
 }
 
-// Simulation mode (event_config.cfg.sandbox): a banner on every staff screen.
-export const simOn = (store) => !!store?.event_config?.get(1)?.cfg?.sandbox;
-export function simBanner(store) {
-  let el = document.getElementById('simbanner');
-  const on = simOn(store);
-  if (!on) { el?.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.id = 'simbanner'; el.className = 'simbanner'; document.body.prepend(el); }
-  el.textContent = 'SIMULATION · practice run · no WhatsApp is sent';
-}
-
 export function beep(kind = 'normal') {
   try {
     beep.ctx = beep.ctx || new (window.AudioContext || window.webkitAudioContext)();
@@ -318,8 +349,11 @@ export function notConfiguredHtml() {
 }
 
 export function loginForm(el, onDone, { title = 'Volunteer sign in' } = {}) {
+  const was = sessionStorage.getItem('gyrox.signedout');
+  sessionStorage.removeItem('gyrox.signedout');
   el.innerHTML = `<div class="panel"><div class="label lime">GYROX · The Health Club</div>
     <h2 class="display" style="margin:8px 0 16px">${esc(title)}</h2>
+    ${was ? '<p class="mono amber" style="font-size:13px;margin:-6px 0 12px">You were signed out. Sign in again to continue.</p>' : ''}
     <form class="stack" id="lf">
       <label class="f"><span class="label">Username</span><input name="u" autocomplete="username" autocapitalize="none" required></label>
       <label class="f"><span class="label">Password</span><input name="p" type="password" autocomplete="current-password" required></label>

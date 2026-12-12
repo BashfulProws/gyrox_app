@@ -1,5 +1,5 @@
 // Registration desk: tick teams in as they reach the MPH desk. Any staff login.
-import { sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, $, $$, esc, toast, errMsg, brandBar, prompt2, simBanner } from './core.js';
+import { sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, $, $$, esc, toast, errMsg, brandBar, prompt2, watchSession } from './core.js';
 import { cfgOf, deskState, hhmm, todayDay } from './sched.js';
 import { lateTag } from './racecontrol.js';
 
@@ -20,6 +20,9 @@ async function boot() {
   me = await getProfile();
   if (!me) { bar.innerHTML = brandBar(); app.classList.add('narrow'); loginForm(app, boot, { title: 'Registration desk sign in' }); return; }
   app.classList.remove('narrow');
+  watchSession();
+  // Desk volunteers (station DESK) show as on duty while this page is open.
+  if (me.station === 'DESK') { const duty = () => sb.rpc('go_on_duty').then(() => {}); duty(); setInterval(duty, 60000); }
   await syncClock();
   store = createStore({ onChange: render, withProfiles: false, extra: ['event_config'] });
   await store.loadAll().catch((e) => toast(errMsg(e), true));
@@ -39,7 +42,7 @@ function render() {
   const cfg = cfgOf(store);
   const t = now();
   if (!day) day = 'all';
-  simBanner(store);
+
   const today = todayDay(cfg, t);
   bar.innerHTML = brandBar(`<span class="conn ${store.connected ? 'ok' : ''}"></span><span class="chip lime">Desk</span>
     ${me.role === 'admin' ? '<a class="chip" href="admin.html">Admin</a>' : ''}
@@ -92,7 +95,6 @@ function render() {
   $$('[data-uns]').forEach((b) => b.addEventListener('click', () => act(b.dataset.uns, 'unnoshow', 'No-show cleared')));
 }
 
-sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); });
 boot();
 
 async function addTeam() {

@@ -9,7 +9,7 @@
 //   normal    feed + history, no sound
 //   info      history only
 // ---------------------------------------------------------------------------
-import { sb, now, fmtClock, $, $$, esc, toast, errMsg, beep, simOn, SEQS } from './core.js';
+import { sb, now, fmtClock, $, $$, esc, toast, errMsg, beep, isRun, SEQS } from './core.js';
 import { cfgOf, deskState, hhmm, todayDay, calibrate } from './sched.js';
 import { allPlans, onDuty, staleDuty, closedPosts } from './alloc.js';
 
@@ -190,7 +190,7 @@ export function renderAlerts(pane) {
         <button class="sm ghost" id="ackall">Dismiss all normal + info</button></div>
     </div>
     <div class="panel plain">
-      <p class="muted mono" style="font-size:12px;margin-top:0">Live, newest first. ${all.length} notifications${simOn(store) ? ' (simulation ones are wiped by Reset simulation)' : ''}.
+      <p class="muted mono" style="font-size:12px;margin-top:0">Live, newest first. ${all.length} notifications.
         Critical: red banner + repeating alarm until acknowledged. High: amber banner + beep. Normal: here and in the counter. Info: here only.</p>
       ${list.slice(0, 400).map((e) => `<div class="feed-row ${e.ack_at ? 'acked' : ''}">
         <span class="tm">${fmtClock(e.at)}</span><span class="tier ${e.tier}">${TIERS[e.tier]}</span>
@@ -254,7 +254,7 @@ async function monitor() {
       await emit({ tier: 'critical', kind: 'nocover', team_id: who.id, post, ref: `nocover:${post}:${who.id}`,
         title: `${post} has no volunteer`, body: `${who.name} is ${pl.here.length ? 'on' : 'due at'} ${post}` });
     }
-    if (post[0] !== 'R') {
+    if (!isRun(post)) {
       const waiting = pl.expected.filter((x) => x.state === 'arriving');
       const stuck = waiting.filter((x) => pl.here.length && t - (x.v.segs.at(-1)?.ended_at ? ts(x.v.segs.at(-1).ended_at) : t) > 90000);
       if (waiting.length >= 2 || stuck.length) {

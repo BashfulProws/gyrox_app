@@ -213,7 +213,6 @@ html, body { overflow-x: hidden; }
 }
 
 /* Simulation banner, alerts, control centre */
-.simbanner { position: sticky; top: 0; z-index: 40; background: repeating-linear-gradient(45deg, #ff7a00, #ff7a00 14px, #ffa200 14px, #ffa200 28px); color: #111; font-family: var(--mono); font-weight: 700; font-size: 13px; letter-spacing: .14em; text-align: center; padding: 6px 8px; }
 .al-crit { background: #3a0d0d; border: 2px solid var(--red); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 8px; animation: alpulse 1.2s infinite; }
 .al-high { background: #2e2108; border: 1px solid var(--amber); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 8px; }
 @keyframes alpulse { 50% { box-shadow: 0 0 0 4px rgba(255,77,77,.35); } }
@@ -250,3 +249,20 @@ html, body { overflow-x: hidden; }
   .cc-stats { display: grid !important; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; }
   .cc-stats .cc-stat { min-width: 0; padding: 6px 4px; }
 }
+
+/* Volunteer page: one screen (station, timer, Start, Stop, Penalties) */
+.v1 { display: flex; flex-direction: column; gap: 14px; padding-top: 6px; }
+.v1-post { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.v1-post .display { font-size: 56px; line-height: 1; }
+.v1-name { font-family: var(--mono); font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.v1-clock { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: clamp(64px, 22vw, 120px); line-height: 1; text-align: center; padding: 28px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); }
+.v1-clock.on { color: var(--lime); border-color: var(--lime); }
+.v1-clock.paused { color: var(--amber); border-color: var(--amber); }
+.v1-team { text-align: center; font-size: 18px; min-height: 24px; }
+.v1-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.v1-btns button, .v1-btns button.huge { min-height: 84px; font-size: 24px; margin-top: 0; padding: 12px; }
+.v1-btns button:disabled { opacity: .3; }
+.v1-row { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; border-radius: var(--radius); }
+.v1-row b { flex: 1; }
+.v1-note { margin: 0; text-align: center; font-size: 13px; }
+.v1-pen { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 6px; }

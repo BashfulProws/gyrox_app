@@ -1,6 +1,6 @@
 import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, rankViews,
-  SEQS, POSTS, seqForPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, simBanner, PENALTY_SEC,
+  SEQS, POSTS, seqForPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, watchSession, PENALTY_SEC,
 } from './core.js';
 import { renderRace, startLoop, extraTables } from './racecontrol.js';
 import { renderProjector } from './projector.js';
@@ -29,6 +29,7 @@ async function boot() {
     $('#so').onclick = signOut;
     return;
   }
+  watchSession();
   await syncClock();
   store = createStore({ onChange: () => render(), extra: [...extraTables, 'events', 'station_presence'] });
   startLoop({ store, me, render, openTeam });
@@ -49,7 +50,7 @@ function renderBar() {
 }
 
 // Live work first; setup and testing last. (The old Course tab duplicated the station map in Control centre.)
-const TABS = [['control', 'Control centre'], ['alerts', 'Alerts'], ['race', 'Race control'], ['staff', 'Volunteers'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['proj', 'Projector'], ['audit', 'Audit log'], ['settings', 'Test & reset']];
+const TABS = [['control', 'Control centre'], ['alerts', 'Alerts'], ['race', 'Race control'], ['staff', 'Volunteers'], ['teams', 'Teams'], ['results', 'Leaderboard'], ['proj', 'Projector'], ['audit', 'Audit log'], ['settings', 'Beta reset']];
 
 // Live updates re-draw the page every few seconds. Carry over anything the admin has typed or
 // picked but not saved yet (e.g. the Category dropdown in "Register a team"), so it is not reset.
@@ -89,7 +90,6 @@ function render() {
     return;
   }
   const kept = keepDrafts();
-  simBanner(store);
   if (!TABS.some(([k]) => k === tab)) tab = 'control';
   const openCrit = [...(store.events?.values() || [])].filter((e) => e.tier === 'critical' && !e.ack_at).length;
   app.innerHTML = `${alertBarHtml(store)}<nav class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${l}${k === 'alerts' && openCrit ? ` <span class="chip red">${openCrit}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
@@ -502,49 +502,34 @@ async function importSchedule() {
 // ---------------------------------------------------------------------------
 // VOLUNTEERS
 // ---------------------------------------------------------------------------
+// One table: every volunteer account, its fixed station, on/off duty and one Sign out.
+// Accounts (volunteer1..volunteer50) and stations are set up in the database; there is
+// no add-login form and no moving volunteers between posts.
 function renderStaff(pane) {
-  const staff = [...store.profiles.values()].sort((a, b) => (a.role === b.role ? a.username.localeCompare(b.username) : a.role === 'admin' ? -1 : 1));
-  const counts = {};
-  for (const s of store.segments.values()) { counts[s.started_by] = (counts[s.started_by] || 0) + 1; }
+  const t = now();
+  const vols = [...store.profiles.values()].filter((p) => p.role === 'volunteer')
+    .sort((a, b) => (parseInt(a.username.replace(/\D/g, ''), 10) || 0) - (parseInt(b.username.replace(/\D/g, ''), 10) || 0) || a.username.localeCompare(b.username));
+  const duty = (id) => [...(store.station_presence?.values() || [])].filter((r) => r.user_id === id && !r.signed_out_at)
+    .sort((a, b) => new Date(b.signed_in_at) - new Date(a.signed_in_at))[0];
+  const on = vols.filter((p) => duty(p.id)).length;
   pane.innerHTML = `
-    <div id="onduty"></div>
-    <h3 class="display" style="margin:18px 0 8px">Volunteer logins</h3>
-    <div class="panel" data-keep>
-      <h3 class="display">Add a volunteer login</h3>
-      <p class="muted mono" style="font-size:12px">Volunteers sign in with username + password. No email needed. Share the login in person.</p>
-      <form id="addu" class="row" style="margin-top:12px;align-items:flex-end">
-        <label class="f grow"><span class="label">Username</span><input name="u" required autocapitalize="none" placeholder="e.g. riya"></label>
-        <label class="f grow"><span class="label">Full name</span><input name="n" required></label>
-        <label class="f grow"><span class="label">Password (min 6)</span><input name="p" required minlength="6"></label>
-        <label class="f" style="width:140px"><span class="label">Role</span><select name="r"><option value="volunteer">Volunteer</option><option value="admin">Admin</option></select></label>
-        <button class="primary">Create</button>
-      </form>
-    </div>
-    <div class="panel plain scroll-x" data-keep><table>
-      <thead><tr><th>Username</th><th>Assigned to (edit, then tap away)</th><th>Role</th><th>Status</th><th class="num">Starts logged</th><th></th></tr></thead>
-      <tbody>${staff.map((p) => `<tr data-user="${p.id}"><td class="mono">@${esc(p.username)}</td><td><input data-name value="${esc(p.full_name)}" placeholder="Volunteer's name" style="padding:6px;min-width:160px"></td>
-        <td><select data-role style="padding:6px;width:130px" ${p.id === me.id ? 'disabled' : ''}><option value="volunteer" ${p.role === 'volunteer' ? 'selected' : ''}>Volunteer</option><option value="admin" ${p.role === 'admin' ? 'selected' : ''}>Admin</option></select></td>
-        <td>${p.active ? '<span class="chip lime">Active</span>' : '<span class="chip red">Blocked</span>'}</td><td class="num">${counts[p.id] || 0}</td>
-        <td class="num">${p.id === me.id ? '<span class="muted">you</span>' : `<button class="sm ghost" data-pw>Reset password</button> <button class="sm ghost" data-toggle>${p.active ? 'Block' : 'Unblock'}</button>`}</td></tr>`).join('')}</tbody>
-    </table></div>`;
-  renderControl($('#onduty', pane), { store, me, render, openTeam }, 'duty');
-  $('#addu').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = Object.fromEntries(new FormData(e.target));
-    const ok = await rpc('admin_create_user', { p_username: fd.u, p_password: fd.p, p_full_name: fd.n, p_role: fd.r }, `Login created: ${fd.u.trim().toLowerCase()}`);
-    if (ok) e.target.reset();
-  });
-  $$('[data-user]', pane).forEach((tr) => {
-    const id = tr.dataset.user;
+    <div class="panel plain scroll-x">
+      <div class="row between"><h3 class="display">Volunteers · ${on} on duty · ${vols.length - on} off duty</h3>
+        <span class="mono muted" style="font-size:12px">On duty = signed in on their phone (they go on duty at their station automatically). Sign out ends their login on every device.</span></div>
+      <table style="margin-top:8px"><thead><tr><th>Username</th><th>Station</th><th>Duty</th><th></th></tr></thead><tbody>
+      ${vols.map((p) => { const d = duty(p.id); const quiet = d && t - new Date(d.last_seen).getTime() > 2 * 60000; return `<tr data-user="${p.id}">
+        <td class="mono">${esc(p.username)}${p.full_name ? ` <span class="muted">· ${esc(p.full_name)}</span>` : ''}</td>
+        <td class="display">${esc(p.station || '—')}</td>
+        <td>${d ? `<span class="chip lime">On duty</span> <span class="mono muted" style="font-size:11px">since ${fmtClock(d.signed_in_at)}${quiet ? ' · <span class="amber">no signal</span>' : ''}</span>` : '<span class="chip">Off duty</span>'}</td>
+        <td class="num"><button class="sm ${d ? 'danger' : 'ghost'}" data-signout>Sign out</button></td></tr>`; }).join('') || '<tr><td colspan="4" class="empty">No volunteer accounts.</td></tr>'}
+      </tbody></table></div>`;
+  $$('[data-signout]', pane).forEach((b) => b.addEventListener('click', async () => {
+    const id = b.closest('[data-user]').dataset.user;
     const p = store.profiles.get(id);
-    $('[data-name]', tr).addEventListener('change', (e) => q(sb.from('profiles').update({ full_name: e.target.value.trim() }).eq('id', id), 'Name saved'));
-    $('[data-role]', tr).addEventListener('change', (e) => q(sb.from('profiles').update({ role: e.target.value }).eq('id', id), 'Role updated'));
-    $('[data-toggle]', tr)?.addEventListener('click', () => q(sb.from('profiles').update({ active: !p.active }).eq('id', id), p.active ? 'Blocked' : 'Unblocked'));
-    $('[data-pw]', tr)?.addEventListener('click', async () => {
-      const r = await prompt2({ title: `New password for @${p.username}`, fields: [{ name: 'p', label: 'Password (min 6)' }] });
-      if (r) rpc('admin_set_password', { p_user: id, p_password: r.p }, 'Password changed');
-    });
-  });
+    if (!confirm(`Sign ${p.username} out? Their phone goes back to the sign-in page.`)) return;
+    const r = await rpc('admin_sign_out', { p_user: id });
+    if (r) toast(`${p.username} signed out (${r.sessions} login${r.sessions === 1 ? '' : 's'} ended)`);
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -585,5 +570,4 @@ async function renderAudit(pane) {
   </tbody></table>`;
 }
 
-sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); });
 boot();
