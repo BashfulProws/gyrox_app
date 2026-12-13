@@ -113,11 +113,26 @@ export async function pushToSheet(store) {
   localStorage.setItem(SENT, String(Date.now()));
   return true;
 }
+// Near-real-time copy: look every second for a change in the race data; send about 2 s after the
+// last change (never later than 6 s after the first), one request at a time, never more often than
+// every 3 s. A 20 s safety push covers anything the check missed.
 let timer = null;
+const DEBOUNCE = 2000, MAX_WAIT = 6000, MIN_GAP = 3000, SAFETY = 20000;
+const raceSig = (store) => ['teams', 'segments', 'pauses', 'penalties', 'penalty_types', 'profiles'].map((k) => JSON.stringify([...(store[k]?.values() || [])])).join('|');
 export function startAutoPush(store, onSent) {
   if (timer) return;
-  timer = setInterval(async () => {
-    if (!sheetUrl() || !store.connected) return;
-    try { if (await pushToSheet(store)) onSent?.(); } catch { /* offline: try again next round */ }
-  }, 3 * 60000);
+  let sig = '', dirtySince = 0, lastChange = 0, lastStart = Date.now(), busy = false;
+  const send = async () => {
+    busy = true; lastStart = Date.now(); dirtySince = 0;
+    try { if (await pushToSheet(store)) onSent?.(); } catch { dirtySince = dirtySince || Date.now(); /* offline: try again soon */ }
+    busy = false;
+  };
+  timer = setInterval(() => {
+    if (!sheetUrl() || !store.connected || busy) return;
+    const t = Date.now();
+    const now = raceSig(store);
+    if (now !== sig) { if (sig) { dirtySince = dirtySince || t; lastChange = t; } sig = now; }
+    const due = dirtySince && t - lastChange >= DEBOUNCE || dirtySince && t - dirtySince >= MAX_WAIT;
+    if ((due && t - lastStart >= MIN_GAP) || t - lastStart >= SAFETY) send();
+  }, 1000);
 }
