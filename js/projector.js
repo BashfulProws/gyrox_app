@@ -50,7 +50,7 @@ export function renderProjector(pane, { store }) {
         <span class="chip ${online ? 'lime' : 'red'}">${online ? 'Projector on' : 'Projector not open'}</span></div>
       <p class="mono" style="font-size:14px;margin-top:8px">${online
         ? `Showing <b>${nw.showing === 'clips' ? 'music video' : 'GYROX loop'}</b> · ${musicLine(nw, list.length)}${nw.status === 'playing' && !nw.click ? ' · <span class="amber">sound off: click once on the projector screen</span>' : ''}`
-        : `No projector page is open. On the projector PC open <b>${location.origin}${location.pathname.replace(/[^/]*$/, '')}board.html?projector=1</b> (also the Open on projector link in Results). No sign-in is needed. Click once on the screen to allow sound.`}</p>
+        : `No projector page is open. On the projector PC open the leaderboard link <b>${location.origin}${location.pathname.replace(/[^/]*$/, '')}board.html</b> (or Open on projector in Results), tap <b>Use this screen as the projector</b> at the bottom right once. No sign-in is needed. Click once on the screen to allow sound.`}</p>
       <div class="row" style="margin-top:12px;gap:8px">
         <div class="seg-ctl">${[['auto', 'Auto switch'], ['loop', 'GYROX loop only'], ['clips', 'Music video only']].map(([k, l]) => `<button data-mode="${k}" class="${bs.mode === k ? 'active' : ''}">${l}</button>`).join('')}</div>
       </div>

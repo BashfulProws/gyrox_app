@@ -7,11 +7,10 @@ const app = $('#app');
 const params = new URLSearchParams(location.search);
 let store = null;
 let isPublic = false;
-// The projector PC opens board.html?projector=1 (remembered on that browser). It needs NO login:
+// One link for everyone: board.html. The projector PC taps "Use this screen as the projector" once
+  // (remembered on that browser). It needs NO login:
 // it reads the admin's music settings through the public board function and plays them.
 // Plain board.html stays a pure leaderboard for everyone else.
-const qs = new URLSearchParams(location.search);
-if (qs.has('projector')) { if (qs.get('projector') === '0') localStorage.removeItem('gyrox.projector'); else localStorage.setItem('gyrox.projector', '1'); }
 const projector = localStorage.getItem('gyrox.projector') === '1';
 const LOOP_SRC = 'media/gyrox-loop.mp4'; // GYROX loop made with Remotion (video-src/)
 let seenFinish = null;   // team ids already finished when the page loaded (no celebration for those)
@@ -39,7 +38,10 @@ async function boot() {
     </section>
     <footer class="b-foot"><div class="b-ticker" id="foot"></div></footer>
   </div><div class="b-bg" aria-hidden="true"></div><div id="celeb"></div>
-  <div class="b-help">${projector ? 'F full screen · video and music: admin → Projector' : 'Live · updates every few seconds'}</div>`;
+  <div class="b-help">${projector ? 'F full screen · music and video: admin → Projector · <a href="#" id="pstop">Leaderboard only</a>' : 'Live · updates every few seconds · <a href="#" id="pstart">Use this screen as the projector</a>'}</div>`;
+  const flip = (on) => (e) => { e.preventDefault(); if (on) localStorage.setItem('gyrox.projector', '1'); else localStorage.removeItem('gyrox.projector'); location.reload(); };
+  $('#pstart')?.addEventListener('click', flip(true));
+  $('#pstop')?.addEventListener('click', flip(false));
   initMedia();
   if (isPublic) {
     store = publicStore();

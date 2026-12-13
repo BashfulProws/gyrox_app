@@ -49,8 +49,8 @@ async function boot() {
 function renderBar() {
   bar.innerHTML = brandBar(`<span class="conn ${store?.connected ? 'ok' : ''}" title="Live connection"></span>
     <span class="chip lime">Admin</span>
-    <a class="chip" href="desk.html" target="_blank">Registration desk ↗</a>
-    <a class="chip" href="board.html?projector=1" target="_blank">Projector ↗</a>
+    <a class="chip" href="volunteer.html#desk" target="_blank">Registration desk ↗</a>
+    <a class="chip" href="board.html" target="_blank">Projector ↗</a>
     <button class="chip" id="bk" style="padding:6px 10px" title="Download every race record as one Excel file">Backup now</button>
     <button class="chip" id="so" style="padding:6px 10px">${esc(me.full_name || me.username)} · Sign out</button>`);
   $('#so').onclick = signOut;
@@ -192,20 +192,6 @@ function renderAddTeams(pane) {
       <button id="schedgo" style="margin-top:8px">Check and import</button>
     </div>`;
   $('#schedgo').addEventListener('click', importSchedule);
-}
-
-function printCodes() {
-  const teams = [...store.teams.values()].sort((a, b) => a.day - b.day || (a.queue_no ?? 1e9) - (b.queue_no ?? 1e9));
-  const w = window.open('', '_blank');
-  w.document.write(`<html><head><title>GYROX team codes</title><style>
-    body{font-family:Arial,sans-serif;margin:0} .g{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0}
-    .s{border:1px dashed #999;padding:14px;text-align:center;page-break-inside:avoid}
-    .c{font-size:44px;font-weight:900;letter-spacing:.12em;margin:6px 0} .m{font-size:12px;color:#444}
-    </style></head><body><div class="g">${teams.map((t) => `<div class="s"><div class="m">GYROX · TEAM CODE</div><div class="c">${esc(t.code)}</div>
-    <div><b>${esc(t.name)}</b></div><div class="m">Day ${t.day ?? "?"}${t.queue_no ? ' · Queue #' + t.queue_no : ''}</div>
-    <div class="m">Check your timings: ${esc(location.origin + location.pathname.replace(/admin\.html$/, ''))}team.html</div></div>`).join('')}</div>
-    <script>print()<\/script></body></html>`);
-  w.document.close();
 }
 
 function exportCsv(views) {
@@ -384,7 +370,7 @@ function renderResults(pane) {
   pane.innerHTML = `
     <div class="row between" style="margin-bottom:14px">
       <div><h3 class="display">Leaderboard</h3><div class="muted" style="font-size:13px;margin-top:2px">All teams, both days. ${finished.length} finished · ${onCourse.length} racing${dq.length ? ` · ${dq.length} out` : ''}</div></div>
-      <div class="row"><a class="btn sm primary" href="board.html?projector=1" target="_blank">Open on projector ↗</a><button class="sm" id="csv2">Export CSV</button></div>
+      <div class="row"><a class="btn sm primary" href="board.html" target="_blank">Open on projector ↗</a><button class="sm" id="csv2">Export CSV</button></div>
     </div>
     <div class="panel plain scroll-x"><table class="lbt">
       <thead><tr><th>#</th><th>Team</th><th>Status</th><th class="num">Race time</th><th class="num">Penalties</th><th class="num">Final time</th></tr></thead>

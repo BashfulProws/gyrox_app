@@ -1,4 +1,4 @@
-// Registration desk: tick teams in as they reach the MPH desk. Admin, or the login allotted to DESK.
+// Registration desk screen: tick teams in as they reach the MPH desk. Shown inside volunteer.html for the login allotted to DESK (and for the admin at volunteer.html#desk).
 import { sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, $, $$, esc, toast, errMsg, brandBar, prompt2, watchSession } from './core.js';
 import { cfgOf, deskState, hhmm, todayDay } from './sched.js';
 import { lateTag } from './racecontrol.js';
@@ -25,7 +25,7 @@ async function boot() {
   watchSession();
   // The desk login shows as on duty while this page is open; if the admin moves it, leave the desk.
   if (me.role === 'volunteer') {
-    const duty = async () => { const { data } = await sb.rpc('go_on_duty'); if (data && data.post !== 'DESK') location.replace('volunteer.html'); };
+    const duty = async () => { const { data } = await sb.rpc('go_on_duty'); if (data && data.post !== 'DESK') location.reload(); };
     duty(); setInterval(duty, 8000);
   }
   await syncClock();
