@@ -50,7 +50,7 @@ function renderBar() {
   bar.innerHTML = brandBar(`<span class="conn ${store?.connected ? 'ok' : ''}" title="Live connection"></span>
     <span class="chip lime">Admin</span>
     <a class="chip" href="desk.html" target="_blank">Registration desk ↗</a>
-    <a class="chip" href="board.html" target="_blank">Projector ↗</a>
+    <a class="chip" href="board.html?projector=1" target="_blank">Projector ↗</a>
     <button class="chip" id="bk" style="padding:6px 10px" title="Download every race record as one Excel file">Backup now</button>
     <button class="chip" id="so" style="padding:6px 10px">${esc(me.full_name || me.username)} · Sign out</button>`);
   $('#so').onclick = signOut;
@@ -384,7 +384,7 @@ function renderResults(pane) {
   pane.innerHTML = `
     <div class="row between" style="margin-bottom:14px">
       <div><h3 class="display">Leaderboard</h3><div class="muted" style="font-size:13px;margin-top:2px">All teams, both days. ${finished.length} finished · ${onCourse.length} racing${dq.length ? ` · ${dq.length} out` : ''}</div></div>
-      <div class="row"><a class="btn sm primary" href="board.html" target="_blank">Open on projector ↗</a><button class="sm" id="csv2">Export CSV</button></div>
+      <div class="row"><a class="btn sm primary" href="board.html?projector=1" target="_blank">Open on projector ↗</a><button class="sm" id="csv2">Export CSV</button></div>
     </div>
     <div class="panel plain scroll-x"><table class="lbt">
       <thead><tr><th>#</th><th>Team</th><th>Status</th><th class="num">Race time</th><th class="num">Penalties</th><th class="num">Final time</th></tr></thead>

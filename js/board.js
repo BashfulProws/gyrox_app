@@ -7,6 +7,12 @@ const app = $('#app');
 const params = new URLSearchParams(location.search);
 let store = null;
 let isPublic = false;
+// The projector PC opens board.html?projector=1 (remembered on that browser). It needs NO login:
+// it reads the admin's music settings through the public board function and plays them.
+// Plain board.html stays a pure leaderboard for everyone else.
+const qs = new URLSearchParams(location.search);
+if (qs.has('projector')) { if (qs.get('projector') === '0') localStorage.removeItem('gyrox.projector'); else localStorage.setItem('gyrox.projector', '1'); }
+const projector = localStorage.getItem('gyrox.projector') === '1';
 const LOOP_SRC = 'media/gyrox-loop.mp4'; // GYROX loop made with Remotion (video-src/)
 let seenFinish = null;   // team ids already finished when the page loaded (no celebration for those)
 let lastLeader = null;
@@ -33,11 +39,11 @@ async function boot() {
     </section>
     <footer class="b-foot"><div class="b-ticker" id="foot"></div></footer>
   </div><div class="b-bg" aria-hidden="true"></div><div id="celeb"></div>
-  <div class="b-help">${isPublic ? 'Live · updates every few seconds' : 'F full screen · video and music: admin → Projector'}</div>`;
+  <div class="b-help">${projector ? 'F full screen · video and music: admin → Projector' : 'Live · updates every few seconds'}</div>`;
   initMedia();
   if (isPublic) {
     store = publicStore();
-    const ok = await store.loadAll().then(() => true, () => false);
+    const ok = await store.loadAll().then(() => true, (e) => { console.error("board load", e); return false; });
     if (!ok) { app.innerHTML = '<main class="narrow"><div class="panel"><h2 class="display">Leaderboard opens soon</h2><p class="muted mono">Check back in a bit.</p></div></main>'; document.body.classList.remove('board'); return; }
     setInterval(() => store.loadAll().catch(() => {}), 4000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) store.loadAll().catch(() => {}); });
@@ -60,7 +66,8 @@ function publicStore() {
     setOffsetFromServer(data.server_now, t0, t1);
     st.teams = new Map(data.teams.map((x) => [x.id, x]));
     st.segments = data.segments; st.pauses = data.pauses; st.penalties = data.penalties;
-    draw();
+    st.board_state = new Map(data.board ? [[1, { id: 1, state: data.board }]] : []);
+    draw(); try { applyBoard(); } catch (e) { console.error("applyBoard", e); }
   };
   const by = (arr, id) => arr.filter((x) => x.team_id === id);
   st.view = (tm, t) => computeTeam(tm, by(st.segments, tm.id), by(st.pauses, tm.id), by(st.penalties, tm.id), t);
@@ -238,14 +245,14 @@ function initMedia() {
   box.innerHTML = `<div class="b-vid show-loop" id="bvid">
     <video id="loopv" src="${LOOP_SRC}" autoplay muted playsinline></video>
     <div id="ytwrap"><div id="ytp"></div></div>
-    ${isPublic ? '' : '<button id="snd" class="b-snd">Click anywhere to start the music</button><div id="bnp" class="b-np"></div>'}</div>`;
+    ${projector ? '<button id="snd" class="b-snd">Click once anywhere on this screen to start the music</button><div id="bnp" class="b-np"></div>' : ''}</div>`;
   // Auto: the GYROX loop plays once, then the music video for clip_sec, then the loop again.
   $('#loopv').addEventListener('ended', () => {
-    const has = (bs.playlist || []).length > 0 && ytReady && !isPublic && status === 'playing';
+    const has = (bs.playlist || []).length > 0 && ytReady && projector && status === 'playing';
     if (has && bs.mode === 'auto') { clipUntil = Date.now() + Math.max(5, +bs.clip_sec || 30) * 1000; phaseTick(); }
     else restartLoop();
   });
-  if (isPublic) return;
+  if (!projector) return;
   // Browsers only allow sound after one click or key press on the page.
   const go = () => {
     gesture = true; $('#snd')?.remove();
@@ -310,7 +317,7 @@ function loadItem(idx) {
 let wantedList = false, wantedVideo = null;
 
 function applyBoard() {
-  if (isPublic || !store?.board_state) return;
+  if (!projector || !store?.board_state) return;
   bs = readBs();
   phaseTick();
   if (!ytReady) return;
@@ -331,7 +338,7 @@ let lastSkip = null;
 
 // Checks every 2 s what YouTube is really doing, so the admin never sees "playing" when it is not.
 function watchdog() {
-  if (!ytReady || isPublic || !(bs.playlist || []).length) return;
+  if (!ytReady || !projector || !(bs.playlist || []).length) return;
   if (!bs.playing) { if (status !== 'paused') setStatus('paused'); return; }
   if (ytState === 1) { setStatus('playing'); return; } // also refreshes the song title
   const since = Date.now() - loadAt;
@@ -368,8 +375,7 @@ function onYtError(code) {
 function nextItem() {
   const list = bs.playlist || [];
   if (list.length < 2) return; // nothing else to try: status stays visible for the admin
-  const next = { ...readBs(), idx: (bs.idx + 1) % list.length };
-  sb.from('board_state').update({ state: next, updated_at: new Date().toISOString() }).eq('id', 1).then(() => store.loadAll());
+  sb.rpc('board_set_idx', { p_idx: (bs.idx + 1) % list.length }).then(() => store.loadAll(), () => {});
 }
 
 function skipSong() {
@@ -420,14 +426,14 @@ function restartLoop() {
 
 // Tell the admin page what is on screen and what the music is doing (and that the projector is on).
 function reportNow() {
-  if (isPublic || !store?.board_state) return;
+  if (!projector || !store?.board_state) return;
   let title = '';
   try { title = yt?.getVideoData?.()?.title || ''; } catch { /* ignore */ }
   const now = { showing, title, playing: ytState === 1, sound: gesture && !bs.muted, idx: bs.idx, status, info: statusInfo, click: gesture };
   const sig = JSON.stringify(now);
   if (sig === lastNow && Date.now() - lastBeat < 20000) return;
   lastNow = sig; lastBeat = Date.now();
-  sb.from('board_state').update({ now: { ...now, t: new Date().toISOString() } }).eq('id', 1).then(() => {});
+  sb.rpc('board_report', { p_now: now }).then(() => {}, () => {});
 }
 
 document.addEventListener('keydown', (e) => {
