@@ -29,12 +29,15 @@ async function boot() {
   if (!me) { bar.innerHTML = brandBar(); loginForm(app, boot); return; }
   watchSession();
   if (!me.active) return blocked('Account inactive', 'Ask the admin to activate your account.');
-  if (me.role === 'admin') { location.replace('admin.html'); return; }
+  if (me.role === 'admin') {
+    if (location.hash === '#desk') { await import('./desk.js'); return; } // admin looking at the desk screen
+    location.replace('admin.html'); return;
+  }
   // Logged in = on duty. The admin allots the station; until then this is a waiting screen.
   const { data, error } = await sb.rpc('go_on_duty');
   if (error) toast(errMsg(error), true);
   presenceId = data?.id || null;
-  if (data?.post === 'DESK') { location.replace('desk.html'); return; }
+  if (data?.post === 'DESK') { await import('./desk.js'); return; } // the registration desk screen, same page
   if (!data?.post) return waiting();
   post = data.post;
   await syncClock();

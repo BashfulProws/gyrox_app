@@ -79,7 +79,6 @@ The app refuses mistakes with a clear message: wrong station for that team, lane
 
 **Admin (Teams → click a team):** edit any start/stop time, pause or segment; add a missing segment; add, delete or restore penalties (deleted ones stay visible, struck through); disqualify or reinstate; see that team's full change history.
 
-**Teams** open `…/team.html` and enter their code to see their own splits, updating every 5 seconds.
 
 **Projector** (`board.html`): keys **1–4** = All/Men/Women/Mixed, **D** = cycle Both days/Day 1/Day 2, **R** = auto-rotate categories every 15 s, **F** = full screen. Or use `board.html?cat=men&day=all&rotate=1`.
 

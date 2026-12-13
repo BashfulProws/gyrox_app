@@ -246,7 +246,7 @@ export function renderRace(pane, c, mode = 'live') {
 
   const atDesk = views.filter((v) => ['warming', 'ready'].includes(st(v)));
   const nextArr = views.filter((v) => ['expected', 'late'].includes(st(v)))[0];
-  const deskHtml = `<div class="mono" style="font-size:13px;margin-top:10px">At the desk: ${atDesk.length ? atDesk.map((v) => `<b>${esc(v.team.name)}</b> <span class="${st(v) === 'ready' ? 'lime' : 'amber'}">${st(v) === 'ready' ? 'ready' : 'ready ' + hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>`).join(' · ') : '<span class="muted">nobody</span>'}${nextArr ? ` · Next to arrive: <b>${esc(nextArr.team.name)}</b>${nextArr.team.report_at ? ' ' + hhmm(ts(nextArr.team.report_at)) : ''}` : ''} · <a href="desk.html" target="_blank">Registration desk ↗</a></div>`;
+  const deskHtml = `<div class="mono" style="font-size:13px;margin-top:10px">At the desk: ${atDesk.length ? atDesk.map((v) => `<b>${esc(v.team.name)}</b> <span class="${st(v) === 'ready' ? 'lime' : 'amber'}">${st(v) === 'ready' ? 'ready' : 'ready ' + hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>`).join(' · ') : '<span class="muted">nobody</span>'}${nextArr ? ` · Next to arrive: <b>${esc(nextArr.team.name)}</b>${nextArr.team.report_at ? ' ' + hhmm(ts(nextArr.team.report_at)) : ''}` : ''} · <a href="volunteer.html#desk" target="_blank">Registration desk ↗</a></div>`;
   const nextHtml = !concrete ? '' : `
     <div class="panel" style="border-top-color:${nx && ch.ok ? 'var(--lime)' : 'var(--line)'}">
       <div class="row between">
@@ -316,7 +316,7 @@ export function renderRace(pane, c, mode = 'live') {
     <div class="panel plain scroll-x"><table>
       <thead><tr><th>Q#</th><th>Team</th><th>Day</th><th>Report</th><th>Arrived</th><th>Where</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th>${rcDay === '—' ? '<th>Set day</th>' : ''}</tr></thead>
       <tbody>${rows || `<tr><td colspan="10" class="empty">No teams match.</td></tr>`}</tbody></table>
-      <p class="muted mono" style="font-size:12px">Tap a team to see and fix every time, pause and penalty, or to disqualify. Arrivals are ticked on the <a href="desk.html" target="_blank">registration desk page ↗</a>.</p></div>`;
+      <p class="muted mono" style="font-size:12px">Tap a team to see and fix every time, pause and penalty, or to disqualify. Arrivals are ticked on the <a href="volunteer.html#desk" target="_blank">registration desk page ↗</a>.</p></div>`;
 
   const setupHtml = `
     <div class="panel"><h3 class="display">Report times</h3>
