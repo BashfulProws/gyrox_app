@@ -7,20 +7,20 @@ import { DEFAULT_CFG, cfgOf, calibrate, chooseLane, pickNext, tightenPlan, deskS
 
 const MIN = 60000;
 let ctx = null;          // { store, me, render, openTeam }
-let rcDay = '1';        // the concrete day this render works on ('1', '2', 'all' or '—' = no day yet)
+let rcDay = '1';        // the concrete day this render works on ('1', '2', 'all' or '—' = Test group)
 let tQuery = '';
 let tState = 'all';
-// One day choice for the whole admin page: 'today' | '1' | '2' | 'all' | 'none'.
+// One day choice for the whole admin page: 'today' | '1' | '2' | 'all' | 'none' (= Test teams).
 export const dayState = { get: () => localStorage.getItem('gyrox.live.day') || 'today', set: (d) => localStorage.setItem('gyrox.live.day', d) };
 export function dayBarHtml(cfg, t, opts = {}) {
   const sel = dayState.get(); const td = todayDay(cfg, t);
-  const items = [['today', `Today${td ? ' · Day ' + td : ''}`], ['1', 'Day 1'], ['2', 'Day 2'], ...(opts.all ? [['all', 'All days']] : []), ...(opts.none ? [['none', 'No day yet']] : [])];
+  const items = [['today', `Today${td ? ' · Day ' + td : ''}`], ['1', 'Day 1'], ['2', 'Day 2'], ...(opts.all ? [['all', 'All days']] : []), ['none', 'Test']];
   const cur = items.some(([k]) => k === sel) ? sel : 'today';
   return `<div class="seg-ctl">${items.map(([k, l]) => `<button data-lday="${k}" class="${cur === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
 }
 export function bindDayBar(pane, render) { $$('[data-lday]', pane).forEach((b) => b.addEventListener('click', () => { dayState.set(b.dataset.lday); render(); })); }
 // The concrete day ('1' or '2') the live screens work on.
-export function liveDay(cfg, t) { const s = dayState.get(); return s === '1' || s === '2' ? s : (todayDay(cfg, t) || '1'); }
+export function liveDay(cfg, t) { const s = dayState.get(); return s === 'none' ? '—' : s === '1' || s === '2' ? s : (todayDay(cfg, t) || '1'); }
 let driver = localStorage.getItem('gyrox.rc.driver') !== '0'; // this screen runs auto-release
 const releasing = new Set();
 
@@ -44,7 +44,7 @@ export function lateTag(tm, t = null) {
 const ts = (x) => (x ? new Date(x).getTime() : null);
 
 function dayViews(store, d, t) {
-  return store.views(t).filter((v) => String(v.team.day) === String(d))
+  return store.views(t).filter((v) => (d === '—' ? v.team.day == null : String(v.team.day) === String(d)))
     .sort((a, b) => (ts(a.team.report_at) ?? 9e15) - (ts(b.team.report_at) ?? 9e15) || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || a.team.name.localeCompare(b.team.name));
 }
 
@@ -108,10 +108,10 @@ export function renderRace(pane, c, mode = 'live') {
   const all = store.views(t);
   const seg = calibrate(all);
   const sel = dayState.get();
-  rcDay = mode === 'teams' && sel === 'none' ? '—' : mode === 'teams' && sel === 'all' ? 'all' : liveDay(cfg, t);
+  rcDay = mode === 'teams' && sel === 'all' ? 'all' : liveDay(cfg, t);
   const byQueue = (a, b) => (a.team.day ?? 9) - (b.team.day ?? 9) || (ts(a.team.report_at) ?? 9e15) - (ts(b.team.report_at) ?? 9e15) || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9) || a.team.name.localeCompare(b.team.name);
   const views = rcDay === '—' ? all.filter((v) => v.team.day == null).sort(byQueue) : rcDay === 'all' ? [...all].sort(byQueue) : dayViews(store, rcDay, t);
-  const concrete = rcDay === '1' || rcDay === '2';
+  const concrete = rcDay === '1' || rcDay === '2' || rcDay === '—'; // '—' = the Test group
   const st = (v) => deskState(v, t, cfg);
   const count = (s) => views.filter((v) => st(v) === s).length;
   const isToday = todayDay(cfg, t) === rcDay;
@@ -169,7 +169,7 @@ export function renderRace(pane, c, mode = 'live') {
     return `<tr class="click" data-row="${v.team.id}" data-open="${v.team.id}">
       <td class="mono">${v.team.queue_no ?? ''}</td>
       <td><b>${esc(v.team.name)}</b><div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
-      <td>${v.team.day ?? '—'}</td>
+      <td>${v.team.day ?? 'Test'}</td>
       <td class="mono">${v.team.report_at ? hhmm(ts(v.team.report_at)) : '—'}</td>
       <td class="mono">${v.team.arrived_at ? `<span class="lime">✓</span> <span class="muted" style="font-size:11px">${hhmm(ts(v.team.arrived_at))}</span> ${lateTag(v.team)}` : '<span class="muted">—</span>'}</td>
       <td><span class="chip ${col}">${lbl}${lane && ['released', 'racing'].includes(s) ? ' · ' + lane : ''}</span>${v.openPause ? ' <span class="chip amber">Paused</span>' : ''}
@@ -197,7 +197,7 @@ export function renderRace(pane, c, mode = 'live') {
   const fcount = (k) => (k === 'all' ? views.length : views.filter((v) => (k === 'out' ? OUT.includes(st(v)) : st(v) === k)).length);
   const teamsHtml = `
     <div class="row between" style="margin-bottom:10px">${dayBarHtml(cfg, t, { all: true, none: true })}
-      <span class="label">${store.teams.size} teams in total${nNone ? ` · ${nNone} without a day` : ''}</span></div>
+      <span class="label">${store.teams.size} teams in total${nNone ? ` · ${nNone} in Test` : ''}</span></div>
     <div class="row between" style="margin-bottom:10px">
       <input id="tq" placeholder="Search team or member name" value="${esc(tQuery)}" style="max-width:320px" data-keep>
       <div class="seg-ctl" style="max-width:100%;overflow-x:auto">${FILTERS.map(([k, l]) => `<button data-tstate="${k}" class="${tState === k ? 'active' : ''}">${l} ${fcount(k)}</button>`).join('')}</div>

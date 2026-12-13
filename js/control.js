@@ -69,7 +69,7 @@ export function renderControl(pane, c, section = 'top') {
   const closed = closedPosts(store);
   const ph = (v) => phase(v, t, cfg);
   const day = liveDay(cfg, t);
-  const dayTeams = views.filter((v) => String(v.team.day) === day);
+  const dayTeams = views.filter((v) => (day === '—' ? v.team.day == null : String(v.team.day) === day));
   const ds = (v) => deskState(v, t, cfg);
   const cnt = {
     expected: dayTeams.filter((v) => ['expected', 'late'].includes(ds(v))).length,
@@ -139,7 +139,7 @@ export function renderControl(pane, c, section = 'top') {
       <table style="margin-top:8px;font-size:13px"><thead><tr><th>Team</th><th>Day</th><th>Report</th><th>Arrived</th><th>Start</th>${SEQS.map((s) => `<th class="num">${s.short}</th>`).join('')}<th class="num">Paused</th><th class="num">Pen.</th><th>Finish</th><th class="num">Total</th><th>Status</th></tr></thead><tbody>
       ${tv.map((v) => { const [l, col] = PH[ph(v)]; return `<tr class="click" data-team="${v.team.id}">
         <td><b>${esc(v.team.name)}</b>${v.team.queue_no ? ` <span class="muted mono" style="font-size:11px">#${v.team.queue_no}</span>` : ''}</td>
-        <td>${v.team.day ?? '—'}</td><td class="mono">${v.team.report_at ? hhmm(ts(v.team.report_at)) : '—'}</td>
+        <td>${v.team.day ?? 'Test'}</td><td class="mono">${v.team.report_at ? hhmm(ts(v.team.report_at)) : '—'}</td>
         <td class="mono">${v.team.arrived_at ? hhmm(ts(v.team.arrived_at)) : '—'}</td>
         <td class="mono">${v.raceStart ? fmtClock(new Date(v.raceStart).toISOString()) : '—'}</td>
         ${SEQS.map((s) => { const st = v.segTimes[s.seq]; return `<td class="num ${st?.live ? 'lime' : ''}">${st ? (st.live ? `<span data-tid="${v.team.id}" data-k="seg"></span>` : fmt(st.ms, { tenths: false })) : ''}${st && s.seq % 2 ? `<div class="muted" style="font-size:10px">${esc(st.post)}</div>` : ''}</td>`; }).join('')}

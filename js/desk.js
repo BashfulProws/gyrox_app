@@ -64,7 +64,7 @@ function render() {
   const hadFocus = document.activeElement?.id === 'q';
   app.innerHTML = `
     <div class="row between" style="margin-bottom:12px">
-      <div class="seg-ctl">${['all', '1', '2', '—'].map((d) => `<button data-day="${d}" class="${day === d ? 'active' : ''}">${d === 'all' ? 'All' : d === '—' ? 'No day' : 'Day ' + d + (today === d ? ' · today' : '')} <span class="muted">${all.filter((v) => inDay(v, d)).length}</span></button>`).join('')}</div>
+      <div class="seg-ctl">${['all', '1', '2', '—'].map((d) => `<button data-day="${d}" class="${day === d ? 'active' : ''}">${d === 'all' ? 'All' : d === '—' ? 'Test' : 'Day ' + d + (today === d ? ' · today' : '')} <span class="muted">${all.filter((v) => inDay(v, d)).length}</span></button>`).join('')}</div>
       ${me.role === 'admin' ? '<button class="sm" id="addt">+ Add team</button>' : ''}
       <div class="row mono" style="font-size:12px">${['expected', 'late', 'warming', 'ready', 'racing'].map((s) => `<span class="chip ${STATE[s][1]}">${count(s)} ${STATE[s][0].toLowerCase()}</span>`).join('')}</div>
     </div>
@@ -106,7 +106,7 @@ async function addTeam() {
   const r = await prompt2({ title: 'Add a team', submit: 'Add team', fields: [
     { name: 'name', label: 'Team name' },
     { name: 'members', label: 'Players (comma separated)', required: false },
-    { name: 'day', label: 'Day', type: 'select', value: ['1', '2'].includes(day) ? day : '', options: [['', 'No day yet'], ['1', 'Day 1'], ['2', 'Day 2']] },
+    { name: 'day', label: 'Day', type: 'select', value: ['1', '2'].includes(day) ? day : '', options: [['', 'Test'], ['1', 'Day 1'], ['2', 'Day 2']] },
   ] });
   if (!r || !r.name.trim()) return;
   const name = r.name.trim();
