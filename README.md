@@ -54,7 +54,7 @@ Sign-out is enforced by the database, not just the page. Every staff check (`is_
 
 ## Backup
 
-Admin → top bar *Backup now*, or Setup → *Backup and reset*: **Backup now (Excel)** downloads one .xlsx with tabs Runs (one row per run, with its own run ID), Results, Penalties, Pauses, Teams, Volunteers, Info. It opens offline. Optionally set a Google Sheet address (Apps Script, see `tools/backup-sheet/Code.gs`); while the admin page is open on that PC it sends the same tabs every 3 minutes. The address is kept only in that browser, never in the repo or database. It is a copy, not a live fallback, and needs internet. `paper-fallback.html` is a printable A4 sheet for volunteers if everything is down.
+Admin → top bar *Backup now*, or Setup → *Backup and reset*: **Backup now (Excel)** downloads one .xlsx with tabs Runs (one row per run, with its own run ID), Results, Penalties, Pauses, Teams, Volunteers, Info. It opens offline. Optionally set a Google Sheet address (Apps Script, see `tools/backup-sheet/Code.gs`); while the admin page is open on that PC it fills the sheet every 3 minutes. The sheet has two tabs: **Times** (one row per team, one minutes:seconds cell per step, penalty seconds, total) and **Volunteer stations**. The script only fills a cell that is empty or still holds the app's last value, so if the app fails mid-event the progress so far is already there and volunteers keep typing in the same cells; hand-typed cells are never overwritten. The address is kept only in that browser, never in the repo or database. It needs internet. `paper-fallback.html` is a printable A4 sheet for volunteers if everything is down.
 
 ## Schedule import
 
