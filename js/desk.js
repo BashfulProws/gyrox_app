@@ -12,7 +12,7 @@ let filter = '';
 const MIN = 60000;
 const STATE = {
   expected: ['Expected', ''], late: ['Late', 'red'], warming: ['Warming up', 'amber'], ready: ['Ready', 'lime'],
-  released: ['Sent to start', 'cyan'], racing: ['Racing', 'lime'], finished: ['Finished', 'cyan'], noshow: ['No-show', 'red'], dq: ['DQ', 'red'],
+  released: ['Sent to start', 'cyan'], racing: ['Racing', 'lime'], finished: ['Finished', 'cyan'], noshow: ['No-show', 'red'], dq: ['DQ', 'red'], dnf: ['DNF', 'red'],
 };
 
 async function boot() {
@@ -85,7 +85,7 @@ function render() {
             ${s === 'warming' ? `<div class="mono muted" style="font-size:11px">ready ${hhmm(new Date(v.team.arrived_at).getTime() + cfg.warmup_min * MIN)}</div>` : ''}</td>
           <td class="num dt-act" style="white-space:nowrap">
             ${s === 'warming' ? `<button class="sm" data-ready="${v.team.id}">Ready now</button>` : ''}
-            ${['expected', 'late', 'warming', 'ready'].includes(s) ? `<button class="sm ghost" data-ns="${v.team.id}">No-show</button>` : ''}
+            ${['expected', 'late', 'warming', 'ready', 'released'].includes(s) ? `<button class="sm ghost" data-ns="${v.team.id}">No-show</button>` : ''}
             ${s === 'noshow' ? `<button class="sm ghost" data-uns="${v.team.id}">Undo no-show</button>` : ''}</td></tr>`;
       }).join('') || '<tr><td colspan="6" class="empty">No teams here.</td></tr>'}</tbody></table></div>
     <p class="muted mono" style="font-size:12px">Slot = running order (Queue #). Report = planned time; Arrived = actual check-in time from the server clock, with how early or late. Tick a team when it reaches the desk. It turns Ready after ${cfg.warmup_min} min (or tap Ready now). Race control then sends Ready teams to their start lane.</p>`;

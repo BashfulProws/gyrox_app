@@ -2,7 +2,7 @@ import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, rankViews,
   penCell, penTypes, penTypesText, SEQS, POSTS, STATION_CODES, seqForPost, laneOfPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, watchSession, PENALTY_SEC,
 } from './core.js';
-import { renderRace, startLoop, extraTables } from './racecontrol.js';
+import { renderRace, startLoop, extraTables, offerTighten } from './racecontrol.js';
 import { renderProjector } from './projector.js';
 import { renderControl } from './control.js';
 import { startNotify, alertBarHtml, bindAlertBar, renderAlerts } from './notify.js';
@@ -51,6 +51,7 @@ function renderBar() {
     <span class="chip lime">Admin</span>
     <a class="chip" href="volunteer.html#desk" target="_blank">Registration desk ↗</a>
     <a class="chip" href="board.html" target="_blank">Projector ↗</a>
+    <a class="chip" id="ask" href="https://claude.ai/code/project/chan_01DU8vqq37kV4PmMk33PBQzG?thread=cmsg_01DU8vqq37kV4PmMk33PBQzG94aKJk5kTr6mWtXsGumrpy" target="_blank" rel="noopener" title="Open the chat with Claude to ask for a change or help">Ask Claude ↗</a>
     <button class="chip" id="bk" style="padding:6px 10px" title="Download every race record as one Excel file">Backup now</button>
     <button class="chip" id="so" style="padding:6px 10px">${esc(me.full_name || me.username)} · Sign out</button>`);
   $('#so').onclick = signOut;
@@ -60,7 +61,7 @@ function renderBar() {
 // Six tabs. Live = what is happening now. Teams = every team. Results = ranking and full timings.
 // Volunteers = sign-out. Projector = screen and music. Setup = everything done before or after the event.
 const TABS = [['live', 'Live'], ['teams', 'Teams'], ['results', 'Results'], ['staff', 'Volunteers'], ['proj', 'Projector'], ['setup', 'Setup']];
-const SUBS = [['teams', 'Import schedule'], ['timing', 'Timing and messages'], ['pens', 'Penalty types'], ['backup', 'Backup and reset'], ['alerts', 'Alert history'], ['audit', 'Audit log']];
+const SUBS = [['teams', 'Import schedule'], ['timing', 'Timing'], ['pens', 'Penalty types'], ['backup', 'Backup and reset'], ['alerts', 'Alert history'], ['audit', 'Audit log']];
 
 // Live updates re-draw the page every few seconds. Carry over anything the admin has typed or
 // picked but not saved yet (e.g. the Category dropdown in "Register a team"), so it is not reset.
@@ -154,7 +155,7 @@ const teamTag = (v) => `<span class="display" style="font-size:16px">${esc(v.tea
 const pauseTag = (v) => (v.openPause ? ' <span class="chip amber pulse">Paused</span>' : '');
 
 // ---------------------------------------------------------------------------
-// LIVE: counts and what needs you, next start + messages, then every station.
+// LIVE: counts and what needs you, next start, then every station.
 // ---------------------------------------------------------------------------
 function renderLive(pane) {
   pane.innerHTML = '<div id="l-top"></div><div id="l-race"></div><div id="l-posts"></div>';
@@ -168,6 +169,7 @@ function renderLive(pane) {
 // TEAMS
 // ---------------------------------------------------------------------------
 function statusText(v) {
+  if (v.dnf) return '<span class="chip red">DNF</span>';
   if (v.dq) return '<span class="chip red">DQ</span>';
   if (v.openPause) return '<span class="chip amber">Paused</span>';
   if (v.status === 'finished') return '<span class="chip cyan">Finished</span>';
@@ -253,11 +255,17 @@ function refreshTeamModal(force = false) {
       <label class="f" style="width:90px"><span class="label">Queue #</span><input name="queue_no" type="number" value="${tm.queue_no ?? ''}"></label>
       <label class="f" style="width:80px"><span class="label">Lane</span><select name="lane"><option value="">—</option>${['A', 'B'].map((l) => `<option ${tm.lane === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f" style="width:200px"><span class="label">Report at</span><input name="report_at" type="datetime-local" value="${toLocal(tm.report_at).slice(0, 16)}"></label>
+      <label class="f" style="width:90px"><span class="label">Team size</span><select name="size"><option value="">auto</option>${[2, 3].map((n) => `<option value="${n}" ${tm.size === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="f grow"><span class="label">Members</span><input name="members" value="${esc(tm.members)}"></label>
       <label class="f grow"><span class="label">Notes</span><input name="notes" value="${esc(tm.notes)}"></label>
       <button class="primary">Save team</button>
     </form>
 
+    ${tm.dq || tm.no_show || v.status === 'finished' ? '' : `<div class="panel plain" style="margin-top:14px;border-color:${tm.dnf ? 'var(--red)' : 'var(--line)'}">
+      <div class="row between"><div><h3 class="display">Quit midway (DNF)</h3>
+        <div class="mono muted" style="font-size:12px">${tm.dnf ? `Marked DNF at ${fmtClock(tm.dnf_at)}${tm.dnf_note ? ': ' + esc(tm.dnf_note) : ''}. Its lane is free.` : 'Use when a team stops. Its lane is freed at once and the next team can be called.'}</div></div>
+        ${tm.dnf ? '<button data-undnf>Undo DNF</button>' : v.raceStart ? '<button class="danger" data-dnf>Mark DNF</button>' : '<span class="muted mono" style="font-size:12px">Not started yet. Use No-show.</span>'}</div>
+    </div>`}
     <div class="panel plain" style="margin-top:14px;border-color:${tm.dq ? 'var(--red)' : 'var(--line)'}">
       <div class="row between"><div><h3 class="display">Disqualification</h3>
         <div class="mono muted" style="font-size:12px">${tm.dq ? `DQ by ${esc(store.name(tm.dq_by))} at ${fmtClock(tm.dq_at)}: ${esc(tm.dq_reason || '')}` : 'Team is in the race.'}</div></div>
@@ -302,12 +310,19 @@ function refreshTeamModal(force = false) {
   $('#tform', box).addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
-    q(sb.from('teams').update({ name: fd.name.trim(), day: fd.day ? +fd.day : null, lane: fd.lane || null, report_at: fromLocal(fd.report_at), queue_no: fd.queue_no ? +fd.queue_no : null, members: fd.members, notes: fd.notes }).eq('id', tm.id), 'Team saved');
+    q(sb.from('teams').update({ name: fd.name.trim(), day: fd.day ? +fd.day : null, lane: fd.lane || null, report_at: fromLocal(fd.report_at), queue_no: fd.queue_no ? +fd.queue_no : null, members: fd.members, notes: fd.notes, ...(fd.size || tm.size ? { size: fd.size ? +fd.size : null } : {}) }).eq('id', tm.id), 'Team saved');
   });
   $('[data-dq]', box)?.addEventListener('click', async () => {
     const r = await prompt2({ title: `Disqualify ${tm.name}?`, fields: [{ name: 'reason', label: 'Reason' }], submit: 'Disqualify', danger: true });
     if (r) rpc('admin_set_dq', { p_team: tm.id, p_dq: true, p_reason: r.reason }, `${tm.name} disqualified`);
   });
+  $('[data-dnf]', box)?.addEventListener('click', async () => {
+    const r = await prompt2({ title: `Mark ${tm.name} as DNF (quit)?`, fields: [{ name: 'note', label: 'Note (optional)' }], submit: 'Mark DNF', danger: true });
+    if (!r) return;
+    const done = await rpc('admin_set_dnf', { p_team: tm.id, p_dnf: true, p_note: r.note || null }, `${tm.name} marked DNF. Lane freed.`);
+    if (done) { closeModal(); offerTighten(tm); }
+  });
+  $('[data-undnf]', box)?.addEventListener('click', () => { if (confirm(`Undo DNF for ${tm.name}?`)) rpc('admin_set_dnf', { p_team: tm.id, p_dnf: false, p_note: null }, 'DNF undone'); });
   $('[data-undq]', box)?.addEventListener('click', () => { if (confirm(`Reinstate ${tm.name}?`)) rpc('admin_set_dq', { p_team: tm.id, p_dq: false, p_reason: null }, 'Reinstated'); });
   $$('[data-seg]', box).forEach((tr) => {
     const id = tr.dataset.seg;

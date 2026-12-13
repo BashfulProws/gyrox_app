@@ -90,6 +90,7 @@ export function windows(v, t, z, seg = SEG0, opts = {}) {
 // Where every team on the day stands at the MPH desk.
 export function deskState(v, t, cfg) {
   const tm = v.team;
+  if (v.dnf) return 'dnf';
   if (v.dq) return 'dq';
   if (tm.no_show) return 'noshow';
   if (v.status === 'finished') return 'finished';
@@ -131,33 +132,44 @@ export function laneOthers(views, lane, t, cfg, seg) {
   return out;
 }
 
-// Returns { ok, reason, eta } for releasing the next team into `lane` now.
+// Team size: the Size field (2 or 3), else counted from the names in Members; null if unknown.
+export function teamSize(tm) {
+  if (tm?.size === 2 || tm?.size === 3) return tm.size;
+  const n = String(tm?.members || '').split(/,|\n|&|;|\band\b/i).map((x) => x.trim()).filter(Boolean).length;
+  return n === 2 || n === 3 ? n : null;
+}
+// Lane A is for teams of 2, lane B for teams of 3 (the other lane is used when it is free).
+export const preferredLane = (size) => (size === 2 ? 'A' : size === 3 ? 'B' : null);
+
+// Simple release rule: the next team goes into a lane only when
+//  - nobody released to that lane is still waiting to start, and
+//  - the team before it in that lane has finished its first station AND its first 1 km run, and
+//  - the minimum gap since the last start has passed.
+// Returns { ok, reason, eta, lane }. eta is an estimate when the lane is not free yet.
 export function canRelease(views, lane, t = now(), cfg, seg = SEG0) {
-  const others = laneOthers(views, lane, t, cfg, seg);
-  const lastRel = Math.max(0, ...views.filter((v) => v.team.called_at || v.raceStart).map((v) => Math.max(v.team.called_at ? new Date(v.team.called_at).getTime() : 0, v.raceStart || 0)));
-  const gapOk = (x) => x - lastRel >= cfg.min_gap_sec * 1000;
   const walk = cfg.walkup_sec * 1000;
-  const onS1 = views.find((v) => v.current?.post === lane + '1');
-  const pend = others.find((o) => o.pending);
-  // Search forward for the earliest safe release (15 s steps, up to 40 min).
-  let eta = null, why = null;
-  for (let d = 0; d <= 40 * MIN; d += 15000) {
-    const x = t + d;
-    const c = clashAt(lane, x + walk, others, cfg.z, seg);
-    if (!c && gapOk(x) && !(d === 0 && (onS1 || pend))) { eta = x; break; }
-    if (d === 0) why = c ? { kind: 'clash', ...c } : onS1 ? { kind: 'busy', team: onS1.team } : pend ? { kind: 'pending', team: pend.v.team } : { kind: 'gap' };
+  const lastRel = Math.max(0, ...views.filter((v) => v.team.called_at || v.raceStart).map((v) => Math.max(v.team.called_at ? new Date(v.team.called_at).getTime() : 0, v.raceStart || 0)));
+  const gapAt = lastRel + cfg.min_gap_sec * 1000;
+  const inLane = views.filter((v) => !v.dq && !v.team.no_show && v.status !== 'finished' && (v.team.lane || laneOf(v)) === lane);
+  const pend = inLane.find((v) => !v.raceStart && v.team.called_at);
+  const early = inLane.filter((v) => v.raceStart && v.doneCount < 2);
+  let eta = Math.max(t, gapAt - walk), reason = null;
+  if (pend) {
+    reason = `${pend.team.name} is sent to ${lane}1 and has not started yet`;
+    eta = Math.max(eta, new Date(pend.team.called_at).getTime() + walk + (seg[0][0] + seg[1][0]) * MIN);
+  } else if (early.length) {
+    const e = early[0];
+    reason = `${e.team.name} has not finished ${lane}1 and the first run yet`;
+    eta = Math.max(eta, e.raceStart + (seg[0][0] + seg[1][0]) * MIN, t + 30000);
+  } else if (gapAt - walk > t) {
+    reason = `Keeping ${Math.round(cfg.min_gap_sec / 60 * 10) / 10} min between starts`;
   }
-  if (eta === t) return { ok: true, eta, lane };
-  let reason = 'Waiting';
-  if (why?.kind === 'clash') reason = `${why.team.name} would still be on ${lane}${why.n} when this team got there`;
-  else if (why?.kind === 'busy') reason = `${lane}1 is busy with ${why.team.name}`;
-  else if (why?.kind === 'pending') reason = `${why.team.name} is released to ${lane}1 and has not started yet`;
-  else if (why?.kind === 'gap') reason = `Keeping ${Math.round(cfg.min_gap_sec / 60 * 10) / 10} min between starts`;
+  if (!reason) return { ok: true, eta: t, lane };
   return { ok: false, eta, lane, reason };
 }
 
-// Smarter lane choice: of the lanes that are safe now, use the one idle longest.
-// If neither is safe, report the one that frees first.
+// Smarter lane choice: of the lanes that are free now, use the one idle longest.
+// If neither is free, report the one that frees first.
 export function chooseLane(views, t = now(), cfg, seg = SEG0) {
   const res = ['A', 'B'].map((L) => {
     const r = canRelease(views, L, t, cfg, seg);
@@ -167,6 +179,46 @@ export function chooseLane(views, t = now(), cfg, seg = SEG0) {
   const ok = res.filter((r) => r.ok).sort((a, b) => a.last - b.last);
   if (ok.length) return ok[0];
   return res.sort((a, b) => (a.eta ?? Infinity) - (b.eta ?? Infinity))[0];
+}
+
+// Who goes next, and into which lane. `ready` = Ready teams in schedule order.
+// Teams of 3 are called before teams of 2. Lane B suits 3s, lane A suits 2s; a free lane with
+// no team of its own size waiting takes the other size. Returns { team, lane, ok, reason, eta }.
+export function pickNext(ready, allViews, t, cfg, seg = SEG0) {
+  if (!ready.length) return { team: null, ...chooseLane(allViews, t, cfg, seg) };
+  const order = [...ready].sort((a, b) => (teamSize(b.team) === 3) - (teamSize(a.team) === 3));
+  const free = ['B', 'A'].map((L) => canRelease(allViews, L, t, cfg, seg)).filter((r) => r.ok);
+  const fits = (v, L) => !preferredLane(teamSize(v.team)) || preferredLane(teamSize(v.team)) === L;
+  // First choice: a free lane and a waiting team of its own size. Then spill into any free lane.
+  for (const r of free) { const mine = order.find((v) => fits(v, r.lane)); if (mine) return { team: mine, ...r }; }
+  if (free.length) return { team: order[0], ...free[0] };
+  const ch = chooseLane(allViews, t, cfg, seg);
+  const mine = order.find((v) => !preferredLane(teamSize(v.team)) || preferredLane(teamSize(v.team)) === ch.lane);
+  return { team: mine || order[0], ...ch };
+}
+
+// Close the gap after a DNF, no-show or early finish: re-pack the later report times of ONE day.
+// Never moves a team earlier than the lanes can safely take it (uses the live timers of the
+// teams already out there), never later than planned, never earlier than 10 min from now,
+// and never touches a team that has arrived or started. Returns [{ v, from, to }].
+export function tightenPlan(views, day, allViews, t, cfg, seg = SEG0) {
+  const later = views.filter((v) => String(v.team.day) === String(day) && !v.dq && !v.team.no_show && v.team.report_at
+    && !v.team.arrived_at && !v.raceStart && !v.team.called_at && new Date(v.team.report_at).getTime() > t)
+    .sort((a, b) => new Date(a.team.report_at) - new Date(b.team.report_at) || (a.team.queue_no ?? 1e9) - (b.team.queue_no ?? 1e9));
+  if (!later.length || !dayStart(cfg, day)) return [];
+  const taken = views.filter((v) => String(v.team.day) === String(day) && !v.dq && !v.team.no_show && (v.team.arrived_at || v.raceStart || v.team.called_at)).length;
+  const first = chooseLane(allViews, t, cfg, seg);
+  const s0 = first.ok ? t : (first.eta ?? t);
+  const gap = (cfg.pair_every_min / 2) * MIN;
+  const out = [];
+  later.forEach((v, i) => {
+    const from = new Date(v.team.report_at).getTime();
+    const packed = plannedReport(cfg, day, taken + i);
+    const floor = Math.max(t + 10 * MIN, s0 + i * gap - (cfg.warmup_min + 2) * MIN);
+    const to = Math.min(from, Math.max(packed, floor));
+    if (from - to >= MIN) out.push({ v, from, to: Math.round(to / MIN) * MIN });
+  });
+  return out;
 }
 
 // Planned report time for the i-th team of a day (pairs every pair_every_min from start_time).

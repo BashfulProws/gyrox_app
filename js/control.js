@@ -16,6 +16,7 @@ let tDay = localStorage.getItem('gyrox.cc.day') || 'all';   // day filter of the
 const ts = (x) => (x ? new Date(x).getTime() : null);
 
 function phase(v, t, cfg) {
+  if (v.dnf) return 'dnf';
   if (v.dq) return 'dq';
   if (v.team.no_show) return 'noshow';
   if (v.status === 'finished') return 'finished';
@@ -23,7 +24,7 @@ function phase(v, t, cfg) {
   if (v.raceStart) return 'racing';
   return 'notstarted';
 }
-const PH = { notstarted: ['Yet to start', ''], racing: ['Racing', 'lime'], paused: ['Paused', 'amber'], finished: ['Finished', 'cyan'], dq: ['DQ', 'red'], noshow: ['No-show', 'red'] };
+const PH = { notstarted: ['Yet to start', ''], racing: ['Racing', 'lime'], paused: ['Paused', 'amber'], finished: ['Finished', 'cyan'], dq: ['DQ', 'red'], dnf: ['DNF', 'red'], noshow: ['No-show', 'red'] };
 
 function backupPanel() {
   const url = sheetUrl();
@@ -51,7 +52,7 @@ function betaPanel(store) {
   if (!isBeta(store)) return '';
   return `<div class="panel" style="border-top-color:#ff3b3b">
     <div class="row between"><div><h3 class="display">Beta reset <span class="chip amber">BETA ONLY</span></h3>
-      <div class="mono muted" style="font-size:12px;margin-top:4px">Wipes ALL progress on every page: timings, check-ins, lanes, pauses, penalties, no-shows, DQs, alerts, volunteer sign-ins and unsent messages. Teams, report times, logins, settings and the audit log stay. This button disappears and is blocked once the board is switched to Live.</div></div>
+      <div class="mono muted" style="font-size:12px;margin-top:4px">Wipes ALL progress on every page: timings, check-ins, lanes, pauses, penalties, no-shows, DNFs, DQs, alerts and volunteer sign-ins. Teams, report times, logins, settings and the audit log stay. This button disappears and is blocked once the board is switched to Live.</div></div>
       <button class="danger" id="betareset">Reset everything</button></div>
   </div>`;
 }
@@ -77,7 +78,7 @@ export function renderControl(pane, c, section = 'top') {
     racing: dayTeams.filter((v) => ph(v) === 'racing').length,
     paused: dayTeams.filter((v) => ph(v) === 'paused').length,
     finished: dayTeams.filter((v) => ph(v) === 'finished').length,
-    noshow: dayTeams.filter((v) => ph(v) === 'noshow' || ph(v) === 'dq').length,
+    noshow: dayTeams.filter((v) => ph(v) === 'noshow' || ph(v) === 'dq' || ph(v) === 'dnf').length,
   };
   const openDuty = new Set([...(store.station_presence?.values() || [])].filter((r) => !r.signed_out_at).map((r) => r.user_id));
   const onN = openDuty.size;
@@ -134,7 +135,7 @@ export function renderControl(pane, c, section = 'top') {
     <p class="lv-legend">Next: on the way = on the run before this station · arriving now = left the previous station · ~time = predicted from live pace. A team stays in its lane; a lane switch needs your approval.</p>`,
     timings: `    <div class="panel plain scroll-x"><div class="row between"><h3 class="display">Every team, every station time · ${tv.length}</h3>
       <div class="seg-ctl">${[['all', 'All days'], ['1', 'Day 1'], ['2', 'Day 2']].map(([k, l]) => `<button data-ccday="${k}" class="${tDay === k ? 'active' : ''}">${l}</button>`).join('')}</div>
-      <div class="seg-ctl">${[['all', 'All'], ['notstarted', 'Yet to start'], ['racing', 'Racing'], ['paused', 'Paused'], ['finished', 'Finished'], ['noshow', 'No-show'], ['dq', 'DQ']].map(([k, l]) => `<button data-tf="${k}" class="${tFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="seg-ctl">${[['all', 'All'], ['notstarted', 'Yet to start'], ['racing', 'Racing'], ['paused', 'Paused'], ['finished', 'Finished'], ['noshow', 'No-show'], ['dnf', 'DNF'], ['dq', 'DQ']].map(([k, l]) => `<button data-tf="${k}" class="${tFilter === k ? 'active' : ''}">${l}</button>`).join('')}</div></div>
       <table style="margin-top:8px;font-size:13px"><thead><tr><th>Team</th><th>Day</th><th>Report</th><th>Arrived</th><th>Start</th>${SEQS.map((s) => `<th class="num">${s.short}</th>`).join('')}<th class="num">Paused</th><th class="num">Pen.</th><th>Finish</th><th class="num">Total</th><th>Status</th></tr></thead><tbody>
       ${tv.map((v) => { const [l, col] = PH[ph(v)]; return `<tr class="click" data-team="${v.team.id}">
         <td><b>${esc(v.team.name)}</b>${v.team.queue_no ? ` <span class="muted mono" style="font-size:11px">#${v.team.queue_no}</span>` : ''}</td>
