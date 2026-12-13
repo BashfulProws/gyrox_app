@@ -119,7 +119,9 @@ export function computeTeam(team, segs = [], pauses = [], pens = [], t = now()) 
     parentMs, pausedMs, segTimes, transitions, penaltySec, penaltyCount: activePens.length, rawMs: parentMs,
     // Penalties are added to the final time only once the team has finished.
     totalMs: finish ? parentMs + penaltySec * 1000 : parentMs,
-    nextSeq, doneCount: s.filter((x) => x.ended_at).length, dq: !!team?.dq,
+    nextSeq, doneCount: s.filter((x) => x.ended_at).length,
+    // A DNF team is out of the race like a DQ one (no lane, no queue); dnf tells the two apart for labels.
+    dq: !!team?.dq || !!team?.dnf, dnf: !!team?.dnf && !team?.dq,
   };
 }
 

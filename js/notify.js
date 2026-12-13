@@ -140,9 +140,8 @@ function bindActions(el) {
     const { error } = await sb.from('teams').update({ report_at: new Date(at).toISOString(), queue_no: maxQ + 1 }).eq('id', tm.id);
     if (error) return toast(errMsg(error), true);
     await ack(e.id, `moved to ${hhmm(at)}`);
-    await emit({ tier: 'normal', kind: 'replan_ok', team_id: tm.id, post: 'DESK', title: `Re-plan confirmed: ${tm.name} moved to ${hhmm(at)}`, body: 'Desk and volunteers updated; WhatsApp message waiting for your Send' });
-    await sb.from('outbox').upsert({ ref: `moved:${tm.id}:${at}`, kind: 'update', body: `GYROX: ${tm.name}, your new report time at the MPH desk is ${hhmm(at)}. See you then!`, due_at: new Date(now()).toISOString() }, { onConflict: 'ref', ignoreDuplicates: true });
-    toast(`${tm.name} moved to ${hhmm(at)}. Approve the WhatsApp message in Race control.`);
+    await emit({ tier: 'normal', kind: 'replan_ok', team_id: tm.id, post: 'DESK', title: `Re-plan confirmed: ${tm.name} moved to ${hhmm(at)}`, body: 'Desk and volunteers updated. Tell the team by phone.' });
+    toast(`${tm.name} moved to ${hhmm(at)}. Tell the team by phone.`);
   }));
   $$('[data-ev-noshow]', el).forEach((b) => b.addEventListener('click', async () => {
     const e = ev(b.dataset.evNoshow);

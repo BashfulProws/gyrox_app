@@ -43,9 +43,9 @@ export function collect(store) {
   const pauses = [['pause_id', 'team', 'post', 'scope', 'reason', 'paused_at', 'resumed_at', 'paused_by']];
   [...store.pauses.values()].forEach((p) => pauses.push([p.id, team(p.team_id)?.name || '', p.post || '', p.scope, p.reason || '', iso(p.paused_at), iso(p.resumed_at), user(p.paused_by)]));
 
-  const teams = [['team', 'category', 'day', 'members', 'report_at', 'arrived_at', 'ready_at', 'released_at', 'lane', 'no_show', 'dq', 'dq_reason']];
+  const teams = [['team', 'category', 'day', 'members', 'report_at', 'arrived_at', 'ready_at', 'released_at', 'lane', 'no_show', 'dnf', 'dnf_note', 'dq', 'dq_reason']];
   [...store.teams.values()].sort((a, b) => (a.queue_no ?? 1e9) - (b.queue_no ?? 1e9) || a.name.localeCompare(b.name)).forEach((x) => {
-    teams.push([x.name, x.category || '', x.day ?? '', x.members || '', iso(x.report_at), iso(x.arrived_at), iso(x.ready_at), iso(x.called_at), x.lane || '', x.no_show ? 'yes' : '', x.dq ? 'yes' : '', x.dq_reason || '']);
+    teams.push([x.name, x.category || '', x.day ?? '', x.members || '', iso(x.report_at), iso(x.arrived_at), iso(x.ready_at), iso(x.called_at), x.lane || '', x.no_show ? 'yes' : '', x.dnf ? 'yes' : '', x.dnf_note || '', x.dq ? 'yes' : '', x.dq_reason || '']);
   });
 
   const vols = [['username', 'station', 'duty', 'on_duty_since', 'last_seen']];
