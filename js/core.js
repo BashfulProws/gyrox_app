@@ -144,7 +144,7 @@ export const segLabel = (seq) => (seq ? SEQS[seq - 1].short : '—');
 export const usernameToEmail = (u) => (u.includes('@') ? u.trim() : `${u.trim().toLowerCase()}@gyrox.app`);
 export async function signIn(username, password) {
   const { error } = await sb.auth.signInWithPassword({ email: usernameToEmail(username), password });
-  if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Wrong username or password' : error.message);
+  if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Wrong username or password. Type both again: a phone can fill in an old saved password.' : error.message);
 }
 // Sign-out is real: the server deletes this login (auth session) and its refresh
 // token, so the token left in this browser stops working for every read and write.
@@ -366,8 +366,8 @@ export function loginForm(el, onDone, { title = 'Volunteer sign in' } = {}) {
     <h2 class="display" style="margin:8px 0 16px">${esc(title)}</h2>
     ${was ? '<p class="mono amber" style="font-size:13px;margin:-6px 0 12px">You were signed out. Sign in again to continue.</p>' : ''}
     <form class="stack" id="lf">
-      <label class="f"><span class="label">Username</span><input name="u" autocomplete="username" autocapitalize="none" required></label>
-      <label class="f"><span class="label">Password</span><input name="p" type="password" autocomplete="current-password" required></label>
+      <label class="f"><span class="label">Username</span><input name="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+      <label class="f"><span class="label">Password</span><input name="p" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" required></label>
       <button class="primary big">Sign in</button>
     </form></div>`;
   $('#lf', el).addEventListener('submit', async (e) => {
