@@ -14,8 +14,8 @@ let tState = 'all';
 export const dayState = { get: () => localStorage.getItem('gyrox.live.day') || 'today', set: (d) => localStorage.setItem('gyrox.live.day', d) };
 export function dayBarHtml(cfg, t, opts = {}) {
   const sel = dayState.get(); const td = todayDay(cfg, t);
-  const items = [['today', `Today${td ? ' · Day ' + td : ''}`], ['1', 'Day 1'], ['2', 'Day 2'], ...(opts.all ? [['all', 'All days']] : []), ['none', 'Test']];
-  const cur = items.some(([k]) => k === sel) ? sel : 'today';
+  const items = [['1', 'Day 1'], ['2', 'Day 2'], ...(opts.all ? [['all', 'All days']] : []), ['none', 'Test']];
+  const cur = items.some(([k]) => k === sel) ? sel : (td || '1'); // no separate Today button: the day that is today is simply selected
   return `<div class="seg-ctl">${items.map(([k, l]) => `<button data-lday="${k}" class="${cur === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
 }
 export function bindDayBar(pane, render) { $$('[data-lday]', pane).forEach((b) => b.addEventListener('click', () => { dayState.set(b.dataset.lday); render(); })); }
