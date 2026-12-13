@@ -172,3 +172,7 @@ body.board { overflow: hidden; height: 100vh; font-size: 1.4vw; }
 
 .b-help { z-index: 5; }
 .b-help a { color: #9a9aa0; text-decoration: underline; }
+
+.b-pbtn { display: none; position: fixed; right: 24px; bottom: 24px; z-index: 20; background: #d7ff1e; color: #111; border: 0; border-radius: 10px; padding: 16px 22px; font: 700 18px/1.2 var(--sans, system-ui); cursor: pointer; text-align: left; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+.b-pbtn small { display: block; font-weight: 400; font-size: 12px; margin-top: 4px; opacity: .75; }
+@media (min-width: 900px) and (hover: hover) { .b-pbtn { display: block; } }
