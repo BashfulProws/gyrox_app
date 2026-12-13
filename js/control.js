@@ -33,7 +33,7 @@ function backupPanel() {
     <p class="mono muted" style="font-size:12px;margin:6px 0 10px">Download every race record (runs with their own IDs, results, penalties, pauses, teams, volunteers) as one Excel file. Opens offline. Do it before the event, at the break and at the end.</p>
     <div class="row"><button class="primary" id="backupnow">Backup now (Excel)</button>
       <a class="btn" href="paper-fallback.html" target="_blank">Paper sheet to print</a></div>
-    <div style="margin-top:14px"><div class="label">Copy to a Google Sheet every 3 minutes</div>
+    <div style="margin-top:14px"><div class="label">Copy to a Google Sheet within seconds of each change</div>
       <p class="mono muted" style="font-size:12px;margin:6px 0 8px">Needs internet and this admin page open on this PC. It fills the sheet's Times tab; times typed there by hand are never overwritten. The address is kept only in this browser. Setup: tools/backup-sheet/Code.gs.</p>
       <form id="sheetf" class="row" style="align-items:flex-end" data-keep>
         <label class="f grow"><span class="label">Sheet address</span><input name="u" value="${esc(url)}" placeholder="https://script.google.com/macros/s/…/exec?key=…" autocomplete="off"></label>
