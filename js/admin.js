@@ -242,7 +242,7 @@ function refreshTeamModal(force = false) {
   const v = store.view(tm);
   const allPens = [...store.penalties.values()].filter((p) => p.team_id === tm.id).sort((x, y) => new Date(x.created_at) - new Date(y.created_at));
   box.innerHTML = `
-    <div class="row between"><div><div class="label lime">Team · Day ${tm.day ?? "?"}</div>
+    <div class="row between"><div><div class="label lime">Team · ${tm.day ? "Day " + tm.day : "Test"}</div>
       <div class="row"><span class="display" style="font-size:34px">${esc(tm.name)}</span>${statusText(v)}</div></div>
       <button class="ghost sm" data-x>Close</button></div>
     <div class="timers"><div class="timer parent"><div class="label">Race time (net)</div><div class="t" data-tid="${tm.id}" data-k="parent"></div></div>
@@ -251,7 +251,7 @@ function refreshTeamModal(force = false) {
 
     <form id="tform" class="row" style="align-items:flex-end">
       <label class="f grow"><span class="label">Name</span><input name="name" value="${esc(tm.name)}" required></label>
-      <label class="f" style="width:80px"><span class="label">Day</span><select name="day"><option value="">—</option><option ${tm.day === 1 ? 'selected' : ''}>1</option><option ${tm.day === 2 ? 'selected' : ''}>2</option></select></label>
+      <label class="f" style="width:80px"><span class="label">Day</span><select name="day"><option value="">Test</option><option ${tm.day === 1 ? 'selected' : ''}>1</option><option ${tm.day === 2 ? 'selected' : ''}>2</option></select></label>
       <label class="f" style="width:90px"><span class="label">Queue #</span><input name="queue_no" type="number" value="${tm.queue_no ?? ''}"></label>
       <label class="f" style="width:80px"><span class="label">Lane</span><select name="lane"><option value="">—</option>${['A', 'B'].map((l) => `<option ${tm.lane === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f" style="width:200px"><span class="label">Report at</span><input name="report_at" type="datetime-local" value="${toLocal(tm.report_at).slice(0, 16)}"></label>
