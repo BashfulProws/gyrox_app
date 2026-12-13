@@ -38,9 +38,11 @@ async function boot() {
     </section>
     <footer class="b-foot"><div class="b-ticker" id="foot"></div></footer>
   </div><div class="b-bg" aria-hidden="true"></div><div id="celeb"></div>
-  <div class="b-help">${projector ? 'F full screen · music and video: admin → Projector · <a href="#" id="pstop">Leaderboard only</a>' : 'Live · updates every few seconds · <a href="#" id="pstart">Use this screen as the projector</a>'}</div>`;
+  <div class="b-help">${projector ? 'F full screen · music and video: admin → Projector · <a href="#" id="pstop">Leaderboard only</a>' : 'Live · updates every few seconds · <a href="#" id="pstart">Use this screen as the projector</a>'}</div>
+  ${projector ? '' : '<button id="pstart2" class="b-pbtn">Use this screen as the projector<small>Tap once on the venue screen. Phones: ignore this.</small></button>'}`;
   const flip = (on) => (e) => { e.preventDefault(); if (on) localStorage.setItem('gyrox.projector', '1'); else localStorage.removeItem('gyrox.projector'); location.reload(); };
   $('#pstart')?.addEventListener('click', flip(true));
+  $('#pstart2')?.addEventListener('click', flip(true));
   $('#pstop')?.addEventListener('click', flip(false));
   initMedia();
   if (isPublic) {
