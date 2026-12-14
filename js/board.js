@@ -57,7 +57,6 @@ async function boot() {
   }
   draw();
   setInterval(tickTimes, 100);
-  setInterval(stickTick, 5000); setTimeout(stickTick, 1500);
   setInterval(() => { pageIdx++; draw(); }, 10000);   // Leaderboard and Still racing take turns; long lists page
 }
 
@@ -88,67 +87,6 @@ function strip(v) {
 }
 
 let pageIdx = 0;
-const STICK = `<div class="stick-say"></div><svg viewBox="0 0 60 80" width="54" height="72"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
-    <circle cx="30" cy="12" r="8" fill="currentColor"/><path d="M30 20 L30 48"/>
-    <path class="sk-arm1" d="M30 28 L14 40"/><path class="sk-arm2" d="M30 28 L48 18"/>
-    <path class="sk-leg1" d="M30 48 L18 70"/><path class="sk-leg2" d="M30 48 L42 70"/></g></svg>`;
-// The leader's stick figure walks down the leaderboard, reads each team's time and teases it.
-let stickEl = null, stickTarget = null, stickI = 0, stickSay = '';
-const gapTxt = (ms) => { const t = Math.round(ms / 1000); return t >= 60 ? `${Math.floor(t / 60)}m ${t % 60}s` : `${t}s`; };
-const ROAST_TEAM = 'cardio te kalesh';
-function roastLine(lead, v, rank) {
-  const g = gapTxt(v.totalMs - lead.totalMs), t = fmt(v.totalMs), pen = v.penaltyCount;
-  const L = [
-    `Cardio te Kalesh? More "Kalesh", less cardio. ${t}!`,
-    `${g} behind the leader. Did the cardio stay at home?`,
-    `${t}... Is that a time or your phone number?`,
-    `Cardio te Kalesh: all kalesh, zero cardio.`,
-    `I finished, showered, and you were still on the track. ${g}!`,
-    `Even the water break was faster than ${t}.`,
-    `Cardio? Mate, a slow walk would have asked for a refund.`,
-    `${g} slower. Maybe stretch before the next one, legends.`,
-    `Rank ${rank}, but spiritually still running.`,
-  ];
-  if (pen) L.push(`${pen} penalt${pen === 1 ? 'y' : 'ies'} AND ${g} behind? Iconic.`);
-  return L[Math.floor(Math.random() * L.length)];
-}
-function mockLine(lead, v, rank) {
-  if (v.team.name.trim().toLowerCase() === ROAST_TEAM) return roastLine(lead, v, rank);
-  const g = gapTxt(v.totalMs - lead.totalMs), n = v.team.name, pen = v.penaltyCount;
-  const L = [
-    `${n}: ${g} behind me. Cute.`, `${g} slower, ${n}? Bold.`, `${n}, is ${fmt(v.totalMs)} your best?`,
-    `${n}, I waited ${g} for you.`, `Nice try, ${n}! Still ${g} back.`, `${n} at ${fmt(v.totalMs)}? I had a snack.`,
-  ];
-  if (pen) L.push(`${n}: ${pen} penalt${pen === 1 ? 'y' : 'ies'}, ouch!`);
-  if (rank === 2) L.push(`${n}, so close, yet ${g} away!`);
-  return L[Math.floor(Math.random() * L.length)];
-}
-function stickTick() {
-  if (!store) return;
-  const { finished } = rankViews(store.views());
-  const rows = $$('#lb .lb-row').filter((r) => !r.classList.contains('racing'));
-  if (!stickEl) { stickEl = document.createElement('div'); stickEl.className = 'stick'; stickEl.innerHTML = STICK; document.body.appendChild(stickEl); }
-  if (finished.length < 2 || !rows.length) { stickEl.style.opacity = 0; stickTarget = null; return; }
-  const cand = rows.filter((r) => finished.find((x) => x.team.id === r.dataset.row && x !== finished[0] && x.team.name.trim().toLowerCase() === ROAST_TEAM));
-  if (!cand.length) { stickEl.style.opacity = 0; return; }
-  const r = cand[stickI++ % cand.length];
-  const v = finished.find((x) => x.team.id === r.dataset.row);
-  if (!v) return;
-  stickTarget = v.team.id;
-  stickSay = mockLine(finished[0], v, finished.indexOf(v) + 1);
-  stickPlace();
-}
-function stickPlace() {
-  if (!stickEl) return;
-  const row = stickTarget && $(`#lb [data-row="${stickTarget}"]`);
-  if (!row) { stickEl.style.opacity = 0; return; }
-  const b = row.getBoundingClientRect();
-  stickEl.style.opacity = 1;
-  stickEl.style.left = `${b.left + b.width * 0.66}px`;
-  stickEl.style.top = `${b.top + b.height / 2 - 40}px`;
-  const say = stickEl.querySelector('.stick-say');
-  if (say.textContent !== stickSay) say.textContent = stickSay;
-}
 const where = (v) => (v.openPause ? '<span class="amber">Paused</span>' : v.current ? `${esc(SEQS[v.current.seq - 1].name)} · ${v.current.post}` : `Heading to ${segLabel(v.nextSeq)}`);
 
 function draw() {
@@ -191,7 +129,6 @@ function draw() {
     </div>`;
   }).join('') + pageNote || '<div class="b-empty">No team on course yet. The first team across the line takes the top spot.</div>';
   flip(before);
-  stickPlace();
   // Highlights next to the video
   const leader0 = finished[0]; const second = finished[1];
   const lastFin = [...finished].sort((a, b) => b.finish - a.finish)[0];
