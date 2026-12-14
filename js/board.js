@@ -87,6 +87,11 @@ function strip(v) {
 }
 
 let pageIdx = 0;
+const STICK = `<div class="stick" aria-hidden="true"><div class="stick-say"><span>Too slow!</span><span>Catch me!</span><span>Is that all?</span></div>
+  <svg viewBox="0 0 60 80" width="54" height="72"><g class="sk" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+    <circle cx="30" cy="12" r="8" fill="currentColor"/><path d="M30 20 L30 48"/>
+    <path class="sk-arm1" d="M30 28 L14 40"/><path class="sk-arm2" d="M30 28 L48 18"/>
+    <path class="sk-leg1" d="M30 48 L18 70"/><path class="sk-leg2" d="M30 48 L42 70"/></g></svg></div>`;
 const where = (v) => (v.openPause ? '<span class="amber">Paused</span>' : v.current ? `${esc(SEQS[v.current.seq - 1].name)} · ${v.current.post}` : `Heading to ${segLabel(v.nextSeq)}`);
 
 function draw() {
@@ -120,6 +125,7 @@ function draw() {
     <div class="lb-row p${it.rank}" data-row="${v.team.id}">
       <div class="lb-rank">${String(it.rank).padStart(2, "0")}</div>
       <div class="lb-main"><div class="lb-name">${esc(v.team.name)}</div></div>
+      ${it.rank === 1 ? STICK : ''}
       <div><div class="lb-time">${fmt(v.totalMs)}</div>${v.penaltyCount ? `<div class="lb-pen">incl. ${v.penaltyCount} penalt${v.penaltyCount === 1 ? 'y' : 'ies'} · +${v.penaltySec}s</div>` : ''}</div>
     </div>`;
     return `<div class="lb-row racing" data-row="${v.team.id}">
