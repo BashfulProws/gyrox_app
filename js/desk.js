@@ -11,7 +11,7 @@ let day = localStorage.getItem('gyrox.desk.day') || 'all';
 let filter = '';
 const MIN = 60000;
 const STATE = {
-  expected: ['Expected', ''], late: ['Late', 'red'], warming: ['Warming up', 'amber'], ready: ['Ready', 'lime'],
+  expected: ['Expected', ''], late: ['Late', 'red'], warming: ['Warming up', 'amber'], ready: ['Ready', 'lime'], held: ['Held', 'amber'],
   released: ['Sent to start', 'cyan'], racing: ['Racing', 'lime'], finished: ['Finished', 'cyan'], noshow: ['No-show', 'red'], dq: ['DQ', 'red'], dnf: ['DNF', 'red'],
 };
 

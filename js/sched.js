@@ -96,6 +96,7 @@ export function deskState(v, t, cfg) {
   if (v.status === 'finished') return 'finished';
   if (v.raceStart) return 'racing';
   if (tm.called_at) return 'released';
+  if (tm.hold && tm.arrived_at) return 'held';
   if (tm.arrived_at) {
     if (tm.ready_at || t - new Date(tm.arrived_at) >= cfg.warmup_min * MIN) return 'ready';
     return 'warming';
