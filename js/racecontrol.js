@@ -173,7 +173,7 @@ export function renderRace(pane, c, mode = 'live') {
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
         ${s === 'warming' ? `<button class="sm" data-readynow="${v.team.id}">Ready now</button>` : ''}
         ${s === 'released' ? `<button class="sm ghost" data-unrel="${v.team.id}">Take back</button>` : ''}
-        ${s === 'racing' ? `<button class="sm ghost" data-trim="${v.team.id}">Take off time…</button>` : ''}
+        ${['racing', 'finished'].includes(s) ? `<button class="sm ghost" data-trim="${v.team.id}">Adjust time…</button>` : ''}
         ${s === 'racing' ? (v.openPause ? `<button class="sm" data-resume="${v.team.id}">Resume timer</button>` : `<button class="sm ghost" data-pausetimer="${v.team.id}">Pause timer</button>`) : ''}
         ${['expected', 'late', 'warming', 'ready'].includes(s) ? `<button class="sm ghost" data-sendany="${v.team.id}">Send to start…</button>` : ''}</td>
       <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
@@ -230,16 +230,24 @@ export function renderRace(pane, c, mode = 'live') {
   $$('[data-trim]', pane).forEach((b) => b.addEventListener('click', async (e) => {
     e.stopPropagation();
     const v = store_.views().find((x) => x.team.id === b.dataset.trim);
-    const r = await prompt2({ title: `Take time off ${v.team.name}`, fields: [{ name: 'sec', label: 'Seconds to take off the race time (e.g. 45)', value: '30' }, { name: 'why', label: 'Reason', value: 'Time adjustment: waiting for a free station' }], submit: 'Take off' });
+    const r = await prompt2({ title: `Adjust time for ${v.team.name}`, fields: [{ name: 'sec', label: 'Seconds: minus to take off (-45), plus to add (+20)', value: '-30' }, { name: 'why', label: 'Reason', value: 'Time adjustment' }], submit: 'Apply' });
     if (!r) return;
-    const sec = Math.round(Number(r.sec));
-    if (!(sec > 0) || sec > 1800) return toast('Enter seconds between 1 and 1800', true);
-    if (v.parentMs && sec * 1000 > v.parentMs) return toast('That is more than the race time so far', true);
-    const { data: ses } = await sb.auth.getSession();
-    const end = now();
-    const { error } = await sb.from('pauses').insert({ team_id: v.team.id, scope: 'parent', reason: String(r.why || 'Time adjustment').slice(0, 120), paused_at: iso(end - sec * 1000), resumed_at: iso(end), paused_by: ses?.session?.user?.id, resumed_by: ses?.session?.user?.id });
-    if (error) return toast(errMsg(error), true);
-    toast(`Took ${sec} s off`);
+    const sec = Math.round(Number(String(r.sec).replace('+', '')));
+    const why = String(r.why || 'Time adjustment').slice(0, 120);
+    if (!sec || Math.abs(sec) > 1800) return toast('Enter seconds, like -45 or +20 (max 1800)', true);
+    if (sec > 0) {
+      const { error } = await sb.rpc('add_penalty', { p_code: v.team.code, p_seconds: sec, p_reason: why, p_post: 'ADMIN' });
+      if (error) return toast(errMsg(error), true);
+      toast(`Added ${sec} s`);
+    } else {
+      const n = -sec;
+      if (v.parentMs && n * 1000 > v.parentMs) return toast('That is more than the race time', true);
+      const { data: ses } = await sb.auth.getSession();
+      const end = v.finish || now();
+      const { error } = await sb.from('pauses').insert({ team_id: v.team.id, scope: 'parent', reason: why, paused_at: iso(end - n * 1000), resumed_at: iso(end), paused_by: ses?.session?.user?.id, resumed_by: ses?.session?.user?.id });
+      if (error) return toast(errMsg(error), true);
+      toast(`Took ${n} s off`);
+    }
     await ctx.store.loadAll().catch(() => {});
   }));
   $$('[data-pausetimer]', pane).forEach((b) => b.addEventListener('click', async (e) => {
