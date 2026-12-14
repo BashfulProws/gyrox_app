@@ -1,0 +1,160 @@
+<!doctype html><html><head><meta charset=utf-8><link rel=stylesheet href="../public/fonts.css">
+<style>html,body{margin:0;background:#0b0b0c}canvas{display:block}</style></head><body><canvas id=c width=1920 height=1080></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');
+const W=1920,H=1080,LIME='220,255,30',GY=900,SC=520,DUR=30,SEG=5,FADE=0.6;
+const sm=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+const cl=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const mod=(a,n)=>((a%n)+n)%n;
+const TAU=Math.PI*2;
+// ---------- skeleton ----------
+// params: t torso lean, legs[[a,k]x2], arms[[s,e]x2], hg (hands count for ground), lift
+function fk(P){
+  const Lt=.30,Lth=.25,Lsh=.25,Lua=.17,Lfa=.17;
+  const sh=[Lt*Math.sin(P.t),-Lt*Math.cos(P.t)];
+  const head=[sh[0]+.13*Math.sin(P.t+.1),sh[1]-.13*Math.cos(P.t+.1)];
+  const legs=P.legs.map(([a,k])=>{const kn=[Lth*Math.sin(a),Lth*Math.cos(a)];return [kn,[kn[0]+Lsh*Math.sin(a-k),kn[1]+Lsh*Math.cos(a-k)]]});
+  const arms=P.arms.map(([s,e])=>{const el=[sh[0]+Lua*Math.sin(s),sh[1]+Lua*Math.cos(s)];return [el,[el[0]+Lfa*Math.sin(s+e),el[1]+Lfa*Math.cos(s+e)]]});
+  const foot=Math.max(legs[0][1][1],legs[1][1][1]);
+  const hand=Math.max(arms[0][1][1],arms[1][1][1]);
+  const ref=foot*(1-P.hg)+Math.max(foot,hand)*P.hg;
+  return {sh,head,legs,arms,ref};
+}
+function drawFig(P,cx,alpha){
+  const f=fk(P),hy=GY-f.ref*SC-(P.lift||0)*SC, hx=cx;
+  const T=p=>[hx+p[0]*SC,hy+p[1]*SC];
+  x.save();x.lineCap='round';x.lineJoin='round';
+  x.shadowColor=`rgba(${LIME},${.5*alpha})`;x.shadowBlur=28;
+  const limb=(pts,a,w)=>{x.strokeStyle=`rgba(${LIME},${a*alpha})`;x.lineWidth=w;x.beginPath();pts.forEach((p,i)=>{const q=T(p);i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1])});x.stroke()};
+  const hip=[0,0];
+  // far limbs (index1) dimmer
+  limb([hip,...f.legs[1]],.28,18);limb([f.sh,...f.arms[1]],.28,16);
+  limb([hip,f.sh],.5,24);
+  limb([hip,...f.legs[0]],.55,20);limb([f.sh,...f.arms[0]],.55,17);
+  const h=T(f.head);x.strokeStyle=`rgba(${LIME},${.55*alpha})`;x.lineWidth=14;x.beginPath();x.arc(h[0],h[1],34,0,TAU);x.stroke();
+  // props
+  if(P.prop){x.fillStyle=`rgba(${LIME},${.45*alpha})`;x.shadowBlur=14;
+    for(const i of [0,1]){const q=T(f.arms[i][1]);
+      if(P.prop==='dumbbell'){x.fillRect(q[0]-26,q[1]-8,52,16);x.fillRect(q[0]-32,q[1]-22,12,44);x.fillRect(q[0]+20,q[1]-22,12,44)}
+      else{x.beginPath();x.arc(q[0],q[1]+34,26,0,TAU);x.fill();x.fillRect(q[0]-14,q[1]-2,28,10)}}}
+  x.restore();
+  return {hx,hy,T,f};
+}
+// ---------- exercise poses ----------
+const arm=(s,e)=>[s,e];
+function runPose(u){const ph=u/.66*TAU;const legs=[0,1].map(i=>{const p=ph+i*Math.PI;return [.8*Math.sin(p)+.05,.15+1.0*Math.pow(Math.max(0,Math.cos(p-.3)),1.2)]});
+  const arms=[0,1].map(i=>{const p=ph+i*Math.PI;return [-.95*Math.sin(p)+.1,1.35]});
+  return {t:.22,legs,arms,hg:0,lift:.03*Math.abs(Math.sin(ph))*1.5,scroll:u*1000};}
+function walkPose(u){const ph=u/1.0*TAU;const legs=[0,1].map(i=>{const p=ph+i*Math.PI;return [.42*Math.sin(p),.1+.55*Math.max(0,Math.cos(p-.3))]});
+  return {t:.04,legs,arms:[[.04,.05],[.02,.05]],hg:0,lift:.012*Math.abs(Math.sin(ph)),prop:'kettle',scroll:u*330};}
+function lungePose(u){const q=u/1.7,n=Math.floor(q),p=q-n,d=.5-.5*Math.cos(TAU*p),fi=n%2;
+  const fr=[1.0*d,.05+1.15*d],bk=[-.55*d,.05+1.3*d];const legs=fi?[bk,fr]:[fr,bk];
+  return {t:.05+.05*d,legs,arms:[[.05,.05],[.0,.05]],hg:0,lift:0,prop:'dumbbell',scroll:(n+sm(p))*260};}
+function crawlPose(u){const ph=u/1.15*TAU;const pos=v=>Math.max(0,Math.sin(v));
+  const legs=[0,1].map(i=>{const s=pos(ph+i*Math.PI);return [-1.05+1.25*s,.05+1.9*s]});
+  const arms=[0,1].map(i=>{const v=ph+(1-i)*Math.PI;return [.45*Math.sin(v),.15]});
+  return {t:1.28,legs,arms,hg:1,lift:0,scroll:u*240};}
+const BK=[ // [p, t,aL,kL,aR,kR, sL,eL,sR,eR, hg, lift]
+ [0,0,0,.05,0,.05,.05,.1,.0,.1,0,0],
+ [.12,.85,1.5,2.5,1.5,2.5,.35,.1,.35,.1,0,0],
+ [.26,1.25,-1.05,.05,-1.05,.05,0,0,0,0,1,0],
+ [.34,1.25,-1.05,.05,-1.05,.05,0,0,0,0,1,0],
+ [.44,.85,1.5,2.5,1.5,2.5,.35,.1,.35,.1,0,0],
+ [.55,.7,1.3,2.2,1.3,2.2,-.9,.2,-.9,.2,0,0],
+ [.62,.15,-.15,.2,-.25,.2,2.6,.1,2.6,.1,0,.05],
+ [.72,.25,.9,1.3,.7,1.1,1.6,.1,1.6,.1,0,.34],
+ [.82,.3,.6,.4,.5,.3,1.0,.1,1.0,.1,0,.03],
+ [.89,.8,1.4,2.3,1.4,2.3,.5,.1,.5,.1,0,0],
+ [1,0,0,.05,0,.05,.05,.1,.0,.1,0,0]];
+function burpeePose(u){const per=2.5,n=Math.floor(u/per),p=u/per-n;let i=0;while(i<BK.length-2&&p>=BK[i+1][0])i++;
+  const a=BK[i],b=BK[i+1],w=sm((p-a[0])/(b[0]-a[0]));const v=a.map((_,j)=>lerp(a[j],b[j],w));
+  const D=520;return {t:v[1],legs:[[v[2],v[3]],[v[4],v[5]]],arms:[[v[6],v[7]],[v[8],v[9]]],hg:v[10],lift:v[11],scroll:(n+sm((p-.55)/.3))*D};}
+const SCENES=[
+ {id:'logo'},
+ {id:'burpee',pose:burpeePose,l1:'BURPEE',l2:'BROAD JUMPS',n:'01'},
+ {id:'lunge',pose:lungePose,l1:'WEIGHTED',l2:'LUNGES',n:'02'},
+ {id:'carry',pose:walkPose,l1:"FARMER'S",l2:'CARRY',n:'03'},
+ {id:'crawl',pose:crawlPose,l1:'SPIDER-MAN',l2:'CRAWL',n:'04'},
+ {id:'run',pose:runPose,l1:'1 KM',l2:'RUN',n:'05'}];
+// ---------- background ----------
+const streaks=Array.from({length:14},(_,i)=>({y:120+((i*197)%800),len:140+((i*89)%260),sp:700+((i*131)%900),o:(i*383)%1900}));
+function bg(t){
+  x.fillStyle='#0b0b0c';x.fillRect(0,0,W,H);
+  const g=x.createRadialGradient(W*.6,H*.55,100,W*.5,H*.5,1200);g.addColorStop(0,'#15170f');g.addColorStop(1,'#08080a');x.fillStyle=g;x.fillRect(0,0,W,H);
+  // slanted stripes drifting (period 70px*? loops every 30s: drift 70/ cos)
+  x.save();x.strokeStyle=`rgba(${LIME},.05)`;x.lineWidth=2;const off=mod(t/DUR*70*5,70);
+  for(let k=-30;k<60;k++){const bx=k*70+off;x.beginPath();x.moveTo(bx,0);x.lineTo(bx-500,H);x.stroke()}x.restore();
+  // scan band
+  const sy=mod(t/9,1)*(H+300)-300;const sg=x.createLinearGradient(0,sy,0,sy+300);sg.addColorStop(0,'rgba(220,255,30,0)');sg.addColorStop(.5,'rgba(220,255,30,.045)');sg.addColorStop(1,'rgba(220,255,30,0)');x.fillStyle=sg;x.fillRect(0,sy,W,300);
+}
+function drawGround(scroll,a){
+  x.save();x.globalAlpha=a;
+  x.strokeStyle=`rgba(${LIME},.3)`;x.lineWidth=3;x.beginPath();x.moveTo(0,GY+4);x.lineTo(W,GY+4);x.stroke();
+  x.strokeStyle=`rgba(${LIME},.16)`;x.lineWidth=3;const sp=130,o=mod(scroll,sp);
+  for(let k=-1;k<W/sp+2;k++){const px=k*sp-o;x.beginPath();x.moveTo(px,GY+14);x.lineTo(px-26,GY+54);x.stroke()}
+  const fg=x.createLinearGradient(0,GY,0,H);fg.addColorStop(0,'rgba(220,255,30,.06)');fg.addColorStop(1,'rgba(220,255,30,0)');x.fillStyle=fg;x.fillRect(0,GY+5,W,H-GY);
+  x.restore();
+}
+function streakLayer(u,a,speedMul){
+  x.save();x.lineCap='round';
+  for(const s of streaks){const px=W+200-mod(u*s.sp*speedMul+s.o,W+500);x.strokeStyle=`rgba(${LIME},${.1*a})`;x.lineWidth=3;x.beginPath();x.moveTo(px,s.y);x.lineTo(px+s.len,s.y);x.stroke()}
+  x.restore();
+}
+function mono(txt,px,py,size,a,align='left',ls=10){x.save();x.font=`700 ${size}px "JetBrains Mono"`;x.letterSpacing=ls+'px';x.textAlign=align;x.fillStyle=`rgba(${LIME},${a})`;x.fillText(txt,px,py);x.restore()}
+function disp(txt,px,py,size,{fill,stroke,lw=3,align='left',skew=true}={}){x.save();x.font=`italic 900 ${size}px Archivo`;x.fontStretch='expanded';x.textAlign=align;x.lineJoin='round';
+  if(fill){x.fillStyle=fill;x.fillText(txt,px,py)}if(stroke){x.strokeStyle=stroke;x.lineWidth=lw;x.strokeText(txt,px,py)}x.restore()}
+// ---------- scenes ----------
+function exScene(S,u,a,idx){
+  const P=S.pose(u);drawGround(P.scroll,a);
+  streakLayer(u,a,S.id==='run'?1.3:S.id==='burpee'?.6:.35);
+  x.save();x.globalAlpha=a;
+  const slide=-u*26;
+  disp(S.l1,100+slide,430,170,{stroke:'rgba(255,255,255,.085)',lw:3});
+  disp(S.l2,100+slide,640,170,{stroke:`rgba(${LIME},.12)`,lw:3});
+  x.restore();
+  drawFig(P,1300,a);
+  // hud
+  x.save();x.globalAlpha=a;
+  mono(`EXERCISE ${S.n} / 05`,100,130,34,.55,'left',12);
+  const secs=Math.max(0,u);const mm=String(Math.floor(secs/60)).padStart(2,'0'),ss=String(Math.floor(secs)%60).padStart(2,'0'),ds=Math.floor((secs*10)%10);
+  mono(`${mm}:${ss}.${ds}`,100,200,64,.4,'left',8);
+  x.fillStyle=`rgba(${LIME},.5)`;x.fillRect(100,970,sm(cl(u/SEG))*420,6);x.fillStyle=`rgba(${LIME},.15)`;x.fillRect(100+sm(cl(u/SEG))*420,970,420-sm(cl(u/SEG))*420,6);
+  x.restore();
+}
+function logoScene(u,a){
+  const s=sm(u/1.0), glow=.4+.3*Math.sin(u*2.4);
+  streakLayer(u,a,1.6);
+  x.save();x.globalAlpha=a;
+  const cxm=W/2,cym=H/2+90;
+  mono("GIM'S OWN FITNESS RACE",cxm,cym-300,38,.7*cl(u/.8),'center',16);
+  x.save();x.translate(cxm,cym);x.scale(lerp(1.3,1,s),lerp(1.3,1,s));
+  x.globalAlpha=a*cl(u/.5);
+  x.font='italic 900 300px Archivo';x.fontStretch='expanded';x.textAlign='left';
+  const wG=x.measureText('GYRO').width,wX=x.measureText('X').width,tot=wG+wX,x0=-tot/2;
+  x.fillStyle='rgba(215,215,215,.78)';x.fillText('GYRO',x0,110);
+  x.save();x.translate(x0+wG+wX/2,110-100);const xr=sm(cl((u-.2)/.9));x.rotate((1-xr)*-Math.PI/2);x.scale(xr,xr);
+  x.shadowColor=`rgba(${LIME},${glow})`;x.shadowBlur=70;x.fillStyle=`rgba(${LIME},.92)`;x.textAlign='center';x.font='italic 900 300px Archivo';x.fontStretch='expanded';x.fillText('X',0,100);x.restore();
+  x.restore();
+  mono('14–15 DEC 2026  ·  MPH  ·  6 PM',cxm,cym+230,44,.6*sm(cl((u-.9)/.6)),'center',14);
+  // sweep
+  const sw=sm(cl((u-.3)/2.2));const sx=lerp(-300,W+300,sw);x.fillStyle=`rgba(${LIME},.07)`;x.save();x.translate(sx,0);x.transform(1,0,-.5,1,0,0);x.fillRect(-60,0,120,H);x.restore();
+  x.restore();
+}
+function frame(t){
+  bg(t);
+  SCENES.forEach((S,k)=>{
+    const u=mod(t-k*SEG+15,30)-15; // local time, wraps
+    if(u<-FADE||u>SEG+FADE)return;
+    const a=sm(cl((u+FADE)/FADE))*(1-sm(cl((u-SEG)/FADE)));
+    if(a<=0)return;
+    S.id==='logo'?logoScene(Math.max(0,u),a):exScene(S,Math.max(0,u),a,k);
+  });
+  // persistent small wordmark
+  x.save();x.globalAlpha=.3;x.font='italic 900 46px Archivo';x.fontStretch='expanded';const wx=x.measureText('X').width;disp('GYRO',W-100-wx,1030,46,{fill:'rgba(215,215,215,.8)',align:'right'});disp('X',W-100,1030,46,{fill:`rgba(${LIME},1)`,align:'right'});x.restore();
+  // vignette
+  const v=x.createRadialGradient(W/2,H/2,H*.45,W/2,H/2,H*1.05);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,0,0,.55)');x.fillStyle=v;x.fillRect(0,0,W,H);
+}
+window.frame=frame;
+window.ready=Promise.all([document.fonts.load('italic 900 100px Archivo'),document.fonts.load('700 40px "JetBrains Mono"')]);
+</script></body></html>
