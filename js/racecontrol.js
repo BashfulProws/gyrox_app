@@ -27,7 +27,7 @@ const releasing = new Set();
 export const extraTables = ['event_config', 'board_state'];
 
 export const STATE = {
-  expected: ['Expected', ''], late: ['Late', 'red'], warming: ['Warming up', 'amber'], ready: ['Ready', 'lime'],
+  expected: ['Expected', ''], late: ['Late', 'red'], warming: ['Warming up', 'amber'], ready: ['Ready', 'lime'], held: ['Held', 'amber'],
   released: ['Sent to start', 'cyan'], racing: ['Racing', 'lime'], finished: ['Finished', 'cyan'], noshow: ['No-show', 'red'], dq: ['DQ', 'red'], dnf: ['DNF', 'red'],
 };
 const iso = (ms) => new Date(ms).toISOString();
@@ -67,7 +67,7 @@ async function release(v, lane, auto = false) {
   if (releasing.has(v.team.id)) return;
   releasing.add(v.team.id);
   try {
-    await upd('teams', { called_at: iso(now()), lane }, { id: v.team.id, called_at: null }, `${v.team.name} → ${lane}1${auto ? ' (auto)' : ''}`);
+    await upd('teams', { called_at: iso(now()), lane, ...(v.team.hold ? { hold: false } : {}) }, { id: v.team.id, called_at: null }, `${v.team.name} → ${lane}1${auto ? ' (auto)' : ''}`);
   } finally { releasing.delete(v.team.id); }
 }
 
@@ -146,7 +146,7 @@ export function renderRace(pane, c, mode = 'live') {
         <div class="row">${nx ? `${ch.ok ? `<button class="primary big" data-rel="${nx.team.id}" data-lane="${ch.lane}">Send to ${ch.lane}1</button>` : ''}
           <button class="sm ghost" data-relforce="${nx.team.id}">Send anyway…</button>` : ''}</div>
       </div>
-      ${released.length ? `<div class="mono" style="margin-top:10px;font-size:13px">Sent to start, not started yet: ${released.map((v) => `<b>${esc(v.team.name)}</b> → ${v.team.lane}1 <span class="${t - ts(v.team.called_at) > 3 * MIN ? 'red' : 'muted'}" data-ago="${v.team.called_at}"></span> <button class="sm ghost" data-unrel="${v.team.id}">Take back</button>`).join(' · ')}</div>` : ''}
+      ${released.length ? `<div class="mono" style="margin-top:10px;font-size:13px">Sent to start, not started yet: ${released.map((v) => `<b>${esc(v.team.name)}</b> → ${v.team.lane}1 <span class="${t - ts(v.team.called_at) > 3 * MIN ? 'red' : 'muted'}" data-ago="${v.team.called_at}"></span> <button class="sm ghost" data-act="${v.team.id}">Actions…</button>`).join(' · ')}</div>` : ''}
       ${deskHtml}
       ${isToday && drift >= 10 ? `<div class="mono amber" style="margin-top:10px;font-size:13px;padding:8px;border:1px solid var(--amber);border-radius:8px">Running about ${drift} min behind the plan. Tell late teams by phone; their printed times stay as they are.</div>` : ''}
     </div>`;
@@ -171,11 +171,10 @@ export function renderRace(pane, c, mode = 'live') {
       <td><span class="chip ${col}">${lbl}${lane && ['released', 'racing'].includes(s) ? ' · ' + lane : ''}</span>${v.openPause ? ' <span class="chip amber">Paused</span>' : ''}
         ${v.current ? `<span class="mono muted" style="font-size:11px">${esc(v.current.post)}</span>` : ''}
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
-        ${s === 'warming' ? `<button class="sm" data-readynow="${v.team.id}">Ready now</button>` : ''}
-        ${s === 'released' ? `<button class="sm ghost" data-unrel="${v.team.id}">Take back</button>` : ''}
+        ${['warming', 'ready', 'held', 'released'].includes(s) ? `<button class="sm" data-act="${v.team.id}">Actions…</button>` : ''}
         ${['racing', 'finished'].includes(s) ? `<button class="sm ghost" data-trim="${v.team.id}">Adjust time…</button>` : ''}
         ${s === 'racing' ? (v.openPause ? `<button class="sm" data-resume="${v.team.id}">Resume timer</button>` : `<button class="sm ghost" data-pausetimer="${v.team.id}">Pause timer</button>`) : ''}
-        ${['expected', 'late', 'warming', 'ready'].includes(s) ? `<button class="sm ghost" data-sendany="${v.team.id}">Send to start…</button>` : ''}</td>
+        ${['expected', 'late'].includes(s) ? `<button class="sm ghost" data-act="${v.team.id}">Actions…</button>` : ''}</td>
       <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
       <td class="num red">${penCell(v)}</td>
       <td class="num lime" data-tid="${v.team.id}" data-k="total"></td>
@@ -194,7 +193,7 @@ export function renderRace(pane, c, mode = 'live') {
     <label class="row" style="gap:6px;margin-top:8px"><input type="checkbox" id="driver" ${driver ? 'checked' : ''}> This screen runs auto-release (leave on for the desk PC only)</label></div>`;
 
   const nNone = all.filter((v) => v.team.day == null).length;
-  const FILTERS = [['all', 'All'], ['expected', 'Expected'], ['late', 'Late'], ['warming', 'Warming up'], ['ready', 'Ready'], ['released', 'Sent to start'], ['racing', 'Racing'], ['finished', 'Finished'], ['out', 'No-show / DNF / DQ']];
+  const FILTERS = [['all', 'All'], ['expected', 'Expected'], ['late', 'Late'], ['warming', 'Warming up'], ['ready', 'Ready'], ['held', 'Held'], ['released', 'Sent to start'], ['racing', 'Racing'], ['finished', 'Finished'], ['out', 'No-show / DNF / DQ']];
   const fcount = (k) => (k === 'all' ? views.length : views.filter((v) => (k === 'out' ? OUT.includes(st(v)) : st(v) === k)).length);
   const teamsHtml = `
     <div class="row between" style="margin-bottom:10px">${dayBarHtml(cfg, t, { all: true, none: true })}
@@ -266,20 +265,30 @@ export function renderRace(pane, c, mode = 'live') {
     toast('Timer running');
     await ctx.store.loadAll().catch(() => {});
   }));
-  $$('[data-sendany]', pane).forEach((b) => b.addEventListener('click', async (e) => {
+  $$('[data-act]', pane).forEach((b) => b.addEventListener('click', async (e) => {
     e.stopPropagation();
-    const v = store_.views().find((x) => x.team.id === b.dataset.sendany);
-    const r = await prompt2({ title: `Send ${v.team.name} to the start now?`, fields: [{ name: 'lane', label: 'Lane', type: 'select', options: [['A', 'Lane A (A1)'], ['B', 'Lane B (B1)']], value: v.team.size === 2 ? 'B' : 'A' }], submit: 'Send to start' });
-    if (r) release(v, r.lane);
+    const v = store_.views().find((x) => x.team.id === b.dataset.act);
+    if (!v) return;
+    const s = st(v), L = v.team.lane;
+    const opts = [];
+    if (s === 'warming') opts.push(['ready', 'Ready now']);
+    if (s === 'held') opts.push(['unhold', 'Release hold (back in the queue)']);
+    if (s === 'released') { opts.push(['chlane', `Change lane to ${L === 'A' ? 'B' : 'A'}`]); opts.push(['takeback', 'Take back (un-send)']); }
+    if (s !== 'released') { opts.push(['sendA', 'Send to start: lane A (A1)'], ['sendB', 'Send to start: lane B (B1)']); }
+    if (['warming', 'ready', 'released'].includes(s)) opts.push(['hold', s === 'released' ? 'Take back and hold' : 'Hold (skip for now)']);
+    const r = await prompt2({ title: `${v.team.name}: ${STATE[s][0]}`, fields: [{ name: 'act', label: 'Action', type: 'select', options: opts, value: opts[0][0] }], submit: 'Do it' });
+    if (!r) return;
+    const id = v.team.id;
+    if (r.act === 'ready') {
+      const { error } = await sb.rpc('desk_set', { p_team: id, p_action: 'ready' });
+      if (error) return toast(errMsg(error), true);
+      toast('Ready'); await ctx.store.loadAll().catch(() => {});
+    } else if (r.act === 'sendA' || r.act === 'sendB') release(v, r.act.slice(-1));
+    else if (r.act === 'chlane') upd('teams', { lane: L === 'A' ? 'B' : 'A' }, { id }, `${v.team.name} → ${L === 'A' ? 'B' : 'A'}1`);
+    else if (r.act === 'takeback') upd('teams', { called_at: null, lane: null }, { id }, 'Undone');
+    else if (r.act === 'hold') upd('teams', { hold: true, called_at: null, lane: null }, { id }, `${v.team.name} on hold`);
+    else if (r.act === 'unhold') upd('teams', { hold: false }, { id }, `${v.team.name} back in the queue`);
   }));
-  $$('[data-readynow]', pane).forEach((b) => b.addEventListener('click', async (e) => {
-    e.stopPropagation();
-    const { error } = await sb.rpc('desk_set', { p_team: b.dataset.readynow, p_action: 'ready' });
-    if (error) return toast(errMsg(error), true);
-    toast('Ready');
-    await ctx.store.loadAll().catch(() => {});
-  }));
-  $$('[data-unrel]', pane).forEach((b) => b.addEventListener('click', (e) => e.stopPropagation() || upd('teams', { called_at: null, lane: null }, { id: b.dataset.unrel }, 'Undone')));
   $$('[data-setday]', pane).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); upd('teams', { day: +b.dataset.d }, { id: b.dataset.setday }, `Moved to Day ${b.dataset.d}`); }));
   $$('[data-plan]', pane).forEach((b) => b.addEventListener('click', () => planDay(b.dataset.plan)));
   $('#driver', pane)?.addEventListener('change', (e) => { driver = e.target.checked; localStorage.setItem('gyrox.rc.driver', driver ? '1' : '0'); });
