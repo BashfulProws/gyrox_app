@@ -57,7 +57,7 @@ async function boot() {
   }
   draw();
   setInterval(tickTimes, 100);
-  setInterval(() => { pageIdx++; draw(); }, 12000);   // long lists page through
+  setInterval(() => { pageIdx++; draw(); }, 15000);   // Leaderboard and Still racing take turns; long lists page
 }
 
 function publicStore() {
@@ -94,36 +94,35 @@ function draw() {
   const { finished, onCourse, dq, waiting } = rankViews(store.views());
   const small = matchMedia('(max-width: 820px), (orientation: portrait)').matches;
   detectFinishes(finished);
-  $('#lbtitle').textContent = 'Leaderboard';
-  $('#lbcount').textContent = `${finished.length} finished · ${onCourse.length} racing`;
-  // One list: ranked finishers first, then the teams still racing with a live clock.
-  const items = [
-    ...finished.map((v, i) => ({ kind: 'fin', v, rank: i + 1 })),
-    ...onCourse.map((v) => ({ kind: 'race', v })),
-  ];
-  const slots = small ? 1000 : Math.max(6, Math.floor(innerHeight * 0.72 / (innerHeight * 0.088)));
-  let shown = items; let pageNote = '';
-  if (items.length > slots) {
-    const pin = items.slice(0, 3);                 // the podium stays on screen
-    const rest = items.slice(3); const per = slots - 3;
-    const pages = Math.ceil(rest.length / per);
-    const pg = pageIdx % pages;
-    shown = [...pin, ...rest.slice(pg * per, pg * per + per)];
-    pageNote = `<div class="lb-page">Page ${pg + 1} of ${pages} · ${items.length} teams</div>`;
+  // Two full-screen views that take turns every 15 s: the ranked Leaderboard and Still racing.
+  // A view with many rows pages inside its turn. An empty view is skipped. Phones show both, stacked.
+  const PER = 7;
+  const fin = finished.map((v, i) => ({ kind: 'fin', v, rank: i + 1 }));
+  const race = onCourse.map((v) => ({ kind: 'race', v }));
+  const seq = [];
+  if (small) seq.push({ view: 'both', pg: 0, pages: 1 });
+  else {
+    for (const [view, list] of [['lb', fin], ['race', race]]) {
+      const pages = Math.max(1, Math.ceil(list.length / PER));
+      if (list.length) for (let p = 0; p < pages; p++) seq.push({ view, pg: p, pages });
+    }
   }
+  const cur = seq.length ? seq[pageIdx % seq.length] : { view: 'lb', pg: 0, pages: 1 };
+  const list = cur.view === 'both' ? [...fin, ...race] : cur.view === 'race' ? race : fin;
+  const shown = cur.view === 'both' ? list : list.slice(cur.pg * PER, cur.pg * PER + PER);
+  const pageNote = cur.pages > 1 ? `<div class="lb-page">Page ${cur.pg + 1} of ${cur.pages}</div>` : '';
+  $('#lbtitle').textContent = cur.view === 'race' ? 'Still racing' : 'Leaderboard';
+  $('#lbcount').innerHTML = `<span class="b-tabs"><i class="${cur.view !== 'race' ? 'on' : ''}">Leaderboard ${finished.length}</i><i class="${cur.view === 'race' ? 'on' : ''}">Still racing ${onCourse.length}</i></span>`;
   const before = new Map($$('#lb [data-row]').map((el) => [el.dataset.row, el.getBoundingClientRect().top]));
-  let divided = false;
   $('#lb').innerHTML = shown.map((it) => {
     const v = it.v;
     if (it.kind === 'fin') return `
     <div class="lb-row p${it.rank}" data-row="${v.team.id}">
-      <div class="lb-rank">${it.rank}</div>
+      <div class="lb-rank">${String(it.rank).padStart(2, "0")}</div>
       <div class="lb-main"><div class="lb-name">${esc(v.team.name)}</div></div>
       <div><div class="lb-time">${fmt(v.totalMs)}</div>${v.penaltyCount ? `<div class="lb-pen">incl. ${v.penaltyCount} penalt${v.penaltyCount === 1 ? 'y' : 'ies'} · +${v.penaltySec}s</div>` : ''}</div>
     </div>`;
-    const div = !divided && finished.length ? '<div class="lb-div">Still racing</div>' : '';
-    divided = true;
-    return `${div}<div class="lb-row racing" data-row="${v.team.id}">
+    return `<div class="lb-row racing" data-row="${v.team.id}">
       <div class="lb-rank run">${v.current ? v.current.post : '…'}</div>
       <div class="lb-main"><div class="lb-name">${esc(v.team.name)}</div><div class="lb-where">${where(v)}${v.penaltySec ? ` · <span class="red">+${v.penaltySec}s</span>` : ''}</div>${strip(v)}</div>
       <div class="lb-time live" data-tid="${v.team.id}"></div>
