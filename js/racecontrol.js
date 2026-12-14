@@ -173,6 +173,7 @@ export function renderRace(pane, c, mode = 'live') {
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
         ${s === 'warming' ? `<button class="sm" data-readynow="${v.team.id}">Ready now</button>` : ''}
         ${s === 'released' ? `<button class="sm ghost" data-unrel="${v.team.id}">Take back</button>` : ''}
+        ${s === 'racing' ? `<button class="sm ghost" data-trim="${v.team.id}">Take off time…</button>` : ''}
         ${s === 'racing' ? (v.openPause ? `<button class="sm" data-resume="${v.team.id}">Resume timer</button>` : `<button class="sm ghost" data-pausetimer="${v.team.id}">Pause timer</button>`) : ''}
         ${['expected', 'late', 'warming', 'ready'].includes(s) ? `<button class="sm ghost" data-sendany="${v.team.id}">Send to start…</button>` : ''}</td>
       <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
@@ -225,6 +226,21 @@ export function renderRace(pane, c, mode = 'live') {
     const v = store_.views().find((x) => x.team.id === b.dataset.relforce);
     const r = await prompt2({ title: `Send ${v.team.name} now, before the safe time?`, fields: [{ name: 'lane', label: 'Lane', type: 'select', options: [['A', 'Lane A (A1)'], ['B', 'Lane B (B1)']], value: ch.lane }], submit: 'Send to start' });
     if (r) release(v, r.lane);
+  }));
+  $$('[data-trim]', pane).forEach((b) => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const v = store_.views().find((x) => x.team.id === b.dataset.trim);
+    const r = await prompt2({ title: `Take time off ${v.team.name}`, fields: [{ name: 'sec', label: 'Seconds to take off the race time (e.g. 45)', value: '30' }, { name: 'why', label: 'Reason', value: 'Time adjustment: waiting for a free station' }], submit: 'Take off' });
+    if (!r) return;
+    const sec = Math.round(Number(r.sec));
+    if (!(sec > 0) || sec > 1800) return toast('Enter seconds between 1 and 1800', true);
+    if (v.parentMs && sec * 1000 > v.parentMs) return toast('That is more than the race time so far', true);
+    const { data: ses } = await sb.auth.getSession();
+    const end = now();
+    const { error } = await sb.from('pauses').insert({ team_id: v.team.id, scope: 'parent', reason: String(r.why || 'Time adjustment').slice(0, 120), paused_at: iso(end - sec * 1000), resumed_at: iso(end), paused_by: ses?.session?.user?.id, resumed_by: ses?.session?.user?.id });
+    if (error) return toast(errMsg(error), true);
+    toast(`Took ${sec} s off`);
+    await ctx.store.loadAll().catch(() => {});
   }));
   $$('[data-pausetimer]', pane).forEach((b) => b.addEventListener('click', async (e) => {
     e.stopPropagation();
