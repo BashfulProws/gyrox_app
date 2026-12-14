@@ -176,3 +176,31 @@ body.board { overflow: hidden; height: 100vh; font-size: 1.4vw; }
 .b-pbtn { display: none; position: fixed; right: 24px; bottom: 24px; z-index: 20; background: #d7ff1e; color: #111; border: 0; border-radius: 10px; padding: 16px 22px; font: 700 18px/1.2 var(--sans, system-ui); cursor: pointer; text-align: left; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 .b-pbtn small { display: block; font-weight: 400; font-size: 12px; margin-top: 4px; opacity: .75; }
 @media (min-width: 900px) and (hover: hover) { .b-pbtn { display: block; } }
+
+/* Leaderboard / Still racing switch indicator */
+.b-tabs { display: inline-flex; gap: .8vw; }
+.b-tabs i { font-style: normal; font-family: var(--mono); font-size: .9vw; letter-spacing: .14em; text-transform: uppercase; padding: .4vh .9vw; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); }
+.b-tabs i.on { background: var(--lime); border-color: var(--lime); color: var(--ink); font-weight: 700; }
+
+/* ---- Poster look (14 Dec): matches the schedule posters and mails.
+   Archivo Black-Expanded italic for headings and times, Archivo bold in normal case for names,
+   JetBrains Mono for small labels and numbers, lime rules, dark panels. Board page only. ---- */
+.b-head { border-bottom: .3vh solid var(--lime); padding-bottom: 1.2vh; margin-bottom: 1.2vh; }
+.b-title { font-style: italic; font-weight: 900; font-stretch: 125%; text-transform: uppercase; }
+.b-col h2 { align-items: center; }
+.b-col h2 #lbtitle { font-family: var(--display); font-style: italic; font-weight: 900; font-stretch: 125%; font-size: 2.6vw; letter-spacing: -0.01em; text-transform: none; color: var(--lime); line-height: 1; }
+.b-col h2 { border-bottom: 0; }
+.lb-name { font-weight: 750; font-stretch: 100%; text-transform: none; letter-spacing: 0; font-size: 2.1vw; }
+.lb-row.racing .lb-name { font-size: 1.9vw; }
+.lb-rank { font-family: var(--mono); font-style: normal; font-weight: 700; font-size: 2.6vw; color: var(--lime); }
+.lb-row.p1 .lb-rank, .lb-row.p2 .lb-rank, .lb-row.p3 .lb-rank { color: var(--lime); }
+.lb-rank.run { color: var(--cyan); }
+.lb-row:not(.racing) .lb-time { font-family: var(--display); font-style: italic; font-weight: 900; font-stretch: 112%; font-size: 2.5vw; letter-spacing: -0.01em; }
+.lb-row.p1:not(.racing) .lb-time { color: var(--lime); }
+.lb-row { border-top: .25vh solid transparent; }
+.lb-row.p1 { border-top-color: var(--lime); }
+.sd-card { border-top: .25vh solid var(--lime); }
+.sd-k { font-family: var(--mono); font-size: .9vw; letter-spacing: .2em; }
+.sd-v { font-weight: 750; font-stretch: 100%; text-transform: none; }
+.sd-t { font-family: var(--display); font-style: italic; font-weight: 900; font-stretch: 112%; }
+.lb-page { color: var(--lime); }
