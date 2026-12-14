@@ -56,6 +56,7 @@ async function boot() {
     await store.loadAll().catch(() => {});
   }
   draw();
+  startReel();
   setInterval(tickTimes, 100);
   setInterval(() => { pageIdx++; draw(); }, 10000);   // Leaderboard and Still racing take turns; long lists page
 }
@@ -87,6 +88,22 @@ function strip(v) {
 }
 
 let pageIdx = 0;
+// Background reel: plays media/bg/1.mp4, 2.mp4 ... in order, forever, dark and muted. Silent no-op if none exist.
+function startReel() {
+  const bg = $('.b-bg'); if (!bg) return;
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.setAttribute('aria-hidden', 'true');
+  bg.prepend(v); bg.insertAdjacentHTML('afterbegin', '<div class="reel-shade"></div>');
+  let i = 1, found = 0;
+  const load = () => { v.classList.remove('on'); v.src = `media/bg/${i}.mp4`; v.play().catch(() => {}); };
+  v.addEventListener('playing', () => { found = Math.max(found, i); v.classList.add('on'); });
+  v.addEventListener('ended', () => { i = i >= 8 ? 1 : i + 1; load(); });
+  v.addEventListener('error', () => {
+    if (!found) { v.remove(); bg.querySelector('.reel-shade')?.remove(); return; }   // no clips uploaded
+    i = i > found ? 1 : i + 1; load();
+  });
+  load();
+}
 const where = (v) => (v.openPause ? '<span class="amber">Paused</span>' : v.current ? `${esc(SEQS[v.current.seq - 1].name)} · ${v.current.post}` : `Heading to ${segLabel(v.nextSeq)}`);
 
 function draw() {
