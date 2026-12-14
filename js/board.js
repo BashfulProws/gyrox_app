@@ -95,7 +95,25 @@ const STICK = `<div class="stick-say"></div><svg viewBox="0 0 60 80" width="54" 
 // The leader's stick figure walks down the leaderboard, reads each team's time and teases it.
 let stickEl = null, stickTarget = null, stickI = 0, stickSay = '';
 const gapTxt = (ms) => { const t = Math.round(ms / 1000); return t >= 60 ? `${Math.floor(t / 60)}m ${t % 60}s` : `${t}s`; };
+const ROAST_TEAM = 'cardio te kalesh';
+function roastLine(lead, v, rank) {
+  const g = gapTxt(v.totalMs - lead.totalMs), t = fmt(v.totalMs), pen = v.penaltyCount;
+  const L = [
+    `Cardio te Kalesh? More "Kalesh", less cardio. ${t}!`,
+    `${g} behind the leader. Did the cardio stay at home?`,
+    `${t}... Is that a time or your phone number?`,
+    `Cardio te Kalesh: all kalesh, zero cardio.`,
+    `I finished, showered, and you were still on the track. ${g}!`,
+    `Even the water break was faster than ${t}.`,
+    `Cardio? Mate, a slow walk would have asked for a refund.`,
+    `${g} slower. Maybe stretch before the next one, legends.`,
+    `Rank ${rank}, but spiritually still running.`,
+  ];
+  if (pen) L.push(`${pen} penalt${pen === 1 ? 'y' : 'ies'} AND ${g} behind? Iconic.`);
+  return L[Math.floor(Math.random() * L.length)];
+}
 function mockLine(lead, v, rank) {
+  if (v.team.name.trim().toLowerCase() === ROAST_TEAM) return roastLine(lead, v, rank);
   const g = gapTxt(v.totalMs - lead.totalMs), n = v.team.name, pen = v.penaltyCount;
   const L = [
     `${n}: ${g} behind me. Cute.`, `${g} slower, ${n}? Bold.`, `${n}, is ${fmt(v.totalMs)} your best?`,
@@ -111,7 +129,7 @@ function stickTick() {
   const rows = $$('#lb .lb-row').filter((r) => !r.classList.contains('racing'));
   if (!stickEl) { stickEl = document.createElement('div'); stickEl.className = 'stick'; stickEl.innerHTML = STICK; document.body.appendChild(stickEl); }
   if (finished.length < 2 || !rows.length) { stickEl.style.opacity = 0; stickTarget = null; return; }
-  const cand = rows.filter((r) => r.dataset.row !== finished[0].team.id);
+  const cand = rows.filter((r) => finished.find((x) => x.team.id === r.dataset.row && x !== finished[0] && x.team.name.trim().toLowerCase() === ROAST_TEAM));
   if (!cand.length) { stickEl.style.opacity = 0; return; }
   const r = cand[stickI++ % cand.length];
   const v = finished.find((x) => x.team.id === r.dataset.row);
