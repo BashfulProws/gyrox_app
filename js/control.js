@@ -35,11 +35,11 @@ function backupPanel() {
     <div class="row"><button class="primary" id="backupnow">Backup now (Excel)</button>
       <a class="btn" href="paper-fallback.html" target="_blank">Paper sheet to print</a></div>
     <div style="margin-top:14px"><div class="label">Copy to a Google Sheet within seconds of each change</div>
-      <p class="mono muted" style="font-size:12px;margin:6px 0 8px">Needs internet and this admin page open on this PC. It fills the sheet's Times tab; times typed there by hand are never overwritten. The address is kept only in this browser. Setup: tools/backup-sheet/Code.gs.</p>
+      <p class="mono muted" style="font-size:12px;margin:6px 0 8px">Needs internet and this admin page open on this PC. It fills the sheet's Day 1 and Day 2 tabs; times typed there by hand are never overwritten. The address is kept only in this browser. Setup: tools/backup-sheet/Code.gs.</p>
       <form id="sheetf" class="row" style="align-items:flex-end" data-keep>
         <label class="f grow"><span class="label">Sheet address</span><input name="u" value="${esc(url)}" placeholder="https://script.google.com/macros/s/…/exec?key=…" autocomplete="off"></label>
         <button>Save</button><button type="button" id="sheetnow" ${url ? '' : 'disabled'}>Send now</button></form>
-      <div class="mono muted" style="font-size:12px;margin-top:6px">${url ? (ls ? `Last sent ${fmtClock(new Date(ls).toISOString())} (handed to Google; the Times tab shows "App copy" with the time it arrived)` : 'Not sent yet') : 'Off'}</div></div>
+      <div class="mono muted" style="font-size:12px;margin-top:6px">${url ? (ls ? `Last sent ${fmtClock(new Date(ls).toISOString())} (handed to Google; the Day tabs show "App copy" with the time it arrived)` : 'Not sent yet') : 'Off'}</div></div>
   </div>`;
 }
 
