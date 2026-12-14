@@ -138,8 +138,8 @@ export function teamSize(tm) {
   const n = String(tm?.members || '').split(/,|\n|&|;|\band\b/i).map((x) => x.trim()).filter(Boolean).length;
   return n === 2 || n === 3 ? n : null;
 }
-// Lane A is for teams of 2, lane B for teams of 3 (the other lane is used when it is free).
-export const preferredLane = (size) => (size === 2 ? 'A' : size === 3 ? 'B' : null);
+// Lane A is for teams of 3, lane B for teams of 2 (the other lane is used when it is free).
+export const preferredLane = (size) => (size === 3 ? 'A' : size === 2 ? 'B' : null);
 
 // Simple release rule: the next team goes into a lane only when
 //  - nobody released to that lane is still waiting to start, and
@@ -182,7 +182,7 @@ export function chooseLane(views, t = now(), cfg, seg = SEG0) {
 }
 
 // Who goes next, and into which lane. `ready` = Ready teams in schedule order.
-// Teams of 3 are called before teams of 2. Lane B suits 3s, lane A suits 2s; a free lane with
+// Teams of 3 are called before teams of 2. Lane A suits 3s, lane B suits 2s; a free lane with
 // no team of its own size waiting takes the other size. Returns { team, lane, ok, reason, eta }.
 export function pickNext(ready, allViews, t, cfg, seg = SEG0) {
   if (!ready.length) return { team: null, ...chooseLane(allViews, t, cfg, seg) };
