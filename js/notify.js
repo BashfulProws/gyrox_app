@@ -65,6 +65,14 @@ async function ack(id, resolution = null) {
   if (error) toast(errMsg(error), true);
   await ctx.store.loadAll().catch(() => {});
 }
+async function clearAll() {
+  const ids = events(ctx.store).filter((e) => !e.ack_at).map((e) => e.id);
+  if (!ids.length) return;
+  if (!confirm(`Clear all ${ids.length} open alerts and notifications?`)) return;
+  const { error } = await sb.from('events').update({ ack_at: new Date(now()).toISOString(), ack_by: ctx.me.id, resolution: 'cleared' }).in('id', ids);
+  if (error) toast(errMsg(error), true);
+  await ctx.store.loadAll().catch(() => {});
+}
 async function emit(row) {
   const { error } = await sb.from('events').upsert({ actor_name: ctx.me.full_name || ctx.me.username, ...row }, { onConflict: 'ref', ignoreDuplicates: true });
   if (error) console.warn('emit', error.message);
@@ -95,6 +103,7 @@ export function alertBarHtml(store) {
     <div class="ab-top">
       <span class="ab-sum ${crit.length ? 'red' : high.length ? 'amber' : 'faint'}">${crit.length || high.length ? `${crit.length ? `${crit.length} critical` : ''}${crit.length && high.length ? ' · ' : ''}${high.length ? `${high.length} high` : ''}` : 'No alerts'}</span>
       <span class="grow"></span>
+      ${crit.length || high.length ? '<button class="sm" id="clr-all">Clear all alerts</button>' : ''}
       ${soundOn ? '<button class="sm ghost" id="snd-off">Alert sound on · mute</button>' : '<button class="sm" id="snd-on">Turn on alert sound</button>'}
     </div>
     ${crit.map(row).join('')}
@@ -109,6 +118,7 @@ export function bindAlertBar(el) {
     if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission();
     ctx.render();
   });
+  $('#clr-all', el)?.addEventListener('click', () => clearAll());
   $('#snd-off', el)?.addEventListener('click', () => { soundOn = false; localStorage.setItem('gyrox.alerts.sound', '0'); ctx.render(); });
   bindActions(el);
 }
@@ -184,7 +194,8 @@ export function renderAlerts(pane) {
     <div class="row between" style="margin-bottom:10px">
       <div class="seg-ctl">${[['critical', 'Critical'], ['high', '+ High'], ['normal', '+ Normal'], ['info', 'Everything']].map(([k, l]) => `<button data-ft="${k}" class="${feedTier === k ? 'active' : ''}">${l}</button>`).join('')}</div>
       <div class="row"><input id="fsearch" placeholder="Search team, post…" value="${esc(feedSearch)}" style="max-width:220px" data-keep>
-        <button class="sm ghost" id="ackall">Dismiss all normal + info</button></div>
+        <button class="sm ghost" id="ackall">Dismiss all normal + info</button>
+        <button class="sm" id="clrall2">Clear all</button></div>
     </div>
     <div class="panel plain">
       <p class="muted mono" style="font-size:12px;margin-top:0">Live, newest first. ${all.length} notifications.
@@ -197,6 +208,7 @@ export function renderAlerts(pane) {
     </div>`;
   $$('[data-ft]', pane).forEach((b) => b.addEventListener('click', () => { feedTier = b.dataset.ft; ctx.render(); }));
   $('#fsearch', pane).addEventListener('input', (e) => { feedSearch = e.target.value; clearTimeout(renderAlerts.t); renderAlerts.t = setTimeout(() => { ctx.render(); const f = $('#fsearch'); f?.focus(); f?.setSelectionRange(99, 99); }, 300); });
+  $('#clrall2', pane).addEventListener('click', () => clearAll());
   $('#ackall', pane).addEventListener('click', async () => {
     const ids = all.filter((e) => !e.ack_at && (e.tier === 'normal' || e.tier === 'info')).map((e) => e.id);
     if (!ids.length) return;
