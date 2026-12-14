@@ -84,18 +84,16 @@ function render() {
           <td class="dt-st"><span class="chip ${col}">${lbl}${v.team.lane && ['released', 'racing'].includes(s) ? ' · ' + v.team.lane : ''}</span>
             ${s === 'warming' ? `<div class="mono muted" style="font-size:11px">ready ${hhmm(new Date(v.team.arrived_at).getTime() + cfg.warmup_min * MIN)}</div>` : ''}</td>
           <td class="num dt-act" style="white-space:nowrap">
-            ${s === 'warming' ? `<button class="sm" data-ready="${v.team.id}">Ready now</button>` : ''}
             ${['expected', 'late', 'warming', 'ready', 'released'].includes(s) ? `<button class="sm ghost" data-ns="${v.team.id}">No-show</button>` : ''}
             ${s === 'noshow' ? `<button class="sm ghost" data-uns="${v.team.id}">Undo no-show</button>` : ''}</td></tr>`;
       }).join('') || '<tr><td colspan="6" class="empty">No teams here.</td></tr>'}</tbody></table></div>
-    <p class="muted mono" style="font-size:12px">Slot = running order (Queue #). Report = planned time; Arrived = actual check-in time from the server clock, with how early or late. Tick a team when it reaches the desk. It turns Ready after ${cfg.warmup_min} min (or tap Ready now). Race control then sends Ready teams to their start lane.</p>`;
+    <p class="muted mono" style="font-size:12px">Slot = running order (Queue #). Report = planned time; Arrived = actual check-in time from the server clock, with how early or late. Tick a team when it reaches the desk. It turns Ready after ${cfg.warmup_min} min. Race control then sends Ready teams to their start lane.</p>`;
   $$('[data-day]').forEach((b) => b.addEventListener('click', () => { day = b.dataset.day; localStorage.setItem('gyrox.desk.day', day); render(); }));
   $('#addt')?.addEventListener('click', addTeam);
   const q = $('#q');
   q.addEventListener('input', () => { filter = q.value; clearTimeout(render.t); render.t = setTimeout(render, 250); });
   if (hadFocus) { q.focus(); q.setSelectionRange(99, 99); }
   $$('[data-arr]').forEach((b) => b.addEventListener('change', () => act(b.dataset.arr, b.checked ? 'arrive' : 'unarrive', b.checked ? 'Arrived ✓' : 'Arrival cleared')));
-  $$('[data-ready]').forEach((b) => b.addEventListener('click', () => act(b.dataset.ready, 'ready', 'Ready')));
   $$('[data-ns]').forEach((b) => b.addEventListener('click', () => { if (confirm('Mark this team as a no-show?')) act(b.dataset.ns, 'noshow', 'Marked no-show'); }));
   $$('[data-uns]').forEach((b) => b.addEventListener('click', () => act(b.dataset.uns, 'unnoshow', 'No-show cleared')));
 }
