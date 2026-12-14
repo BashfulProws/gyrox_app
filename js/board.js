@@ -57,7 +57,7 @@ async function boot() {
   }
   draw();
   setInterval(tickTimes, 100);
-  setInterval(() => { pageIdx++; draw(); }, 15000);   // Leaderboard and Still racing take turns; long lists page
+  setInterval(() => { pageIdx++; draw(); }, 10000);   // Leaderboard and Still racing take turns; long lists page
 }
 
 function publicStore() {
@@ -94,7 +94,7 @@ function draw() {
   const { finished, onCourse, dq, waiting } = rankViews(store.views());
   const small = matchMedia('(max-width: 820px), (orientation: portrait)').matches;
   detectFinishes(finished);
-  // Two full-screen views that take turns every 15 s: the ranked Leaderboard and Still racing.
+  // Two full-screen views that take turns every 10 s: the ranked Leaderboard and Still racing.
   // A view with many rows pages inside its turn. An empty view is skipped. Phones show both, stacked.
   const PER = 7;
   const fin = finished.map((v, i) => ({ kind: 'fin', v, rank: i + 1 }));
