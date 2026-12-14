@@ -205,3 +205,8 @@ body.board { overflow: hidden; height: 100vh; font-size: 1.4vw; }
 .sd-t { font-family: var(--display); font-style: italic; font-weight: 900; font-stretch: 112%; }
 .lb-page { color: var(--lime); }
 
+
+/* Background reel: endurance clips (media/bg/1.mp4, 2.mp4 ...) played dark and muted behind everything */
+.b-bg video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; opacity: 0; filter: grayscale(.6) brightness(.32) contrast(1.1); transition: opacity 1.2s; }
+.b-bg video.on { opacity: 1; }
+.b-bg .reel-shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(11,11,12,.55), rgba(11,11,12,.25) 40%, rgba(11,11,12,.7)); }
