@@ -1,6 +1,7 @@
 /**
- * GYROX backup sheet (Google Apps Script). The sheet has two tabs:
- *   Times      - one row per team, one cell per step (minutes:seconds), penalty seconds, total.
+ * GYROX backup sheet (Google Apps Script). The sheet has these tabs:
+ *   Day 1 (14 Dec), Day 2 (15 Dec) - the schedule order and report times, one row per team,
+ *                one cell per step (minutes:seconds), penalty seconds, total.
  *   Volunteer stations - who is at which station.
  * The admin page sends the app's data here every 3 minutes. This script only FILLS IN:
  * it writes the app's value into a cell when the cell is empty or still holds what the
@@ -12,10 +13,10 @@
  * property KEY, then Deploy > Manage deployments > pencil > Version: New version > Deploy.
  * Admin page > Setup > Backup: <web app URL>?key=<KEY> (unchanged when you edit the deployment).
  */
-var TIMES = 'Times', VOLS = 'Volunteer stations';
+var DAYS = { 1: 'Day 1 (14 Dec)', 2: 'Day 2 (15 Dec)' }, VOLS = 'Volunteer stations';
 // Tabs the old version of this script made; removed so the sheet has one place per job.
-var OLD_TABS = ['Runs', 'Results', 'Penalties', 'Pauses', 'Teams', 'Volunteers', 'Info'];
-var LANE_COL = 2, STEP_COL = 3, PEN_COL = 11; // B lane, C..J the 8 steps, K penalty seconds
+var OLD_TABS = ['Times', 'Runs', 'Results', 'Penalties', 'Pauses', 'Teams', 'Volunteers', 'Info'];
+var LANE_COL = 3, STEP_COL = 4, PEN_COL = 12; // A team, B report time, C lane, D..K the 8 steps, L penalty seconds
 var TZ = 'Asia/Kolkata';
 
 function doPost(e) {
@@ -59,13 +60,11 @@ function apply(ss, t, props) {
   OLD_TABS.forEach(function (n) { var o = ss.getSheetByName(n); if (o && ss.getSheets().length > 1) ss.deleteSheet(o); });
   var lastOf = function (k) { var v = props.getProperty(k); return v ? JSON.parse(v) : {}; };
 
-  // ---- Times ----------------------------------------------------------------------
-  var sh = ss.getSheetByName(TIMES);
-  var hr = sh ? headerRow(sh, 'Team') : 0;
-  if (sh && hr) {
-    var app = {}; // team -> { lane, steps[8], running[8], pen }
+  // ---- Day tabs ---------------------------------------------------------------------
+  var app = {}, dayOf = {}; // team -> { lane, steps[8], running[8], pen }; team -> day
+  (function () {
     var T = function (n) { return app[n] || (app[n] = { lane: '', steps: ['', '', '', '', '', '', '', ''], running: ['', '', '', '', '', '', '', ''], pen: '' }); };
-    rowsOf(t.Teams).forEach(function (x) { if (x.team) T(x.team).lane = x.lane || ''; });
+    rowsOf(t.Teams).forEach(function (x) { if (x.team) { T(x.team).lane = x.lane || ''; dayOf[x.team] = String(x.day); } });
     rowsOf(t.Runs).forEach(function (r) { // sorted by start, so a re-run replaces an older one
       var i = Number(r.step) - 1; if (!r.team || !(i >= 0 && i <= 7)) return;
       var a = T(r.team); if (r.lane) a.lane = r.lane;
@@ -74,10 +73,15 @@ function apply(ss, t, props) {
     });
     rowsOf(t.Results).forEach(function (x) { if (x.team && Number(x.penalty_seconds)) T(x.team).pen = Number(x.penalty_seconds); });
 
+  })();
+  Object.keys(DAYS).forEach(function (d) {
+    var sh = ss.getSheetByName(DAYS[d]);
+    var hr = sh ? headerRow(sh, 'Team Name') : 0;
+    if (!sh || !hr) return;
     var n = Math.max(sh.getLastRow() - hr, 0);
     var names = n ? sh.getRange(hr + 1, 1, n, 1).getValues().map(function (r) { return String(r[0]); }) : [];
-    Object.keys(app).forEach(function (name) { // a team the sheet does not list yet gets a row
-      if (names.indexOf(name) < 0) { names.push(name); sh.getRange(hr + names.length, 1).setValue(name); }
+    Object.keys(app).forEach(function (name) { // a team of this day that the sheet does not list yet gets a row
+      if (dayOf[name] === d && names.indexOf(name) < 0) { names.push(name); sh.getRange(hr + names.length, 1).setValue(name); }
     });
     n = names.length;
     if (n) {
@@ -98,8 +102,8 @@ function apply(ss, t, props) {
       rng.setValues(vals);
       nrng.setNotes(notes);
     }
-    sh.getRange(1, 12).setValue('App copy ' + Utilities.formatDate(new Date(), TZ, 'HH:mm'));
-  }
+    sh.getRange(1, 13).setValue('App copy ' + Utilities.formatDate(new Date(), TZ, 'HH:mm'));
+  });
 
   // ---- Volunteers -------------------------------------------------------------------
   var vs = ss.getSheetByName(VOLS);
