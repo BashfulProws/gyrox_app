@@ -2,7 +2,7 @@ import {
   sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, rankViews,
   penCell, penTypes, penTypesText, SEQS, POSTS, STATION_CODES, seqForPost, laneOfPost, fmt, fmtClock, segLabel, $, $$, esc, toast, errMsg, modal, prompt2, brandBar, watchSession, PENALTY_SEC,
 } from './core.js';
-import { renderRace, startLoop, extraTables, offerTighten } from './racecontrol.js';
+import { renderRace, startLoop, extraTables } from './racecontrol.js';
 import { renderProjector } from './projector.js';
 import { renderControl } from './control.js';
 import { startNotify, alertBarHtml, bindAlertBar, renderAlerts } from './notify.js';
@@ -320,7 +320,7 @@ function refreshTeamModal(force = false) {
     const r = await prompt2({ title: `Mark ${tm.name} as DNF (quit)?`, fields: [{ name: 'note', label: 'Note (optional)' }], submit: 'Mark DNF', danger: true });
     if (!r) return;
     const done = await rpc('admin_set_dnf', { p_team: tm.id, p_dnf: true, p_note: r.note || null }, `${tm.name} marked DNF. Lane freed.`);
-    if (done) { closeModal(); offerTighten(tm); }
+    if (done) closeModal();
   });
   $('[data-undnf]', box)?.addEventListener('click', () => { if (confirm(`Undo DNF for ${tm.name}?`)) rpc('admin_set_dnf', { p_team: tm.id, p_dnf: false, p_note: null }, 'DNF undone'); });
   $('[data-undq]', box)?.addEventListener('click', () => { if (confirm(`Reinstate ${tm.name}?`)) rpc('admin_set_dq', { p_team: tm.id, p_dq: false, p_reason: null }, 'Reinstated'); });

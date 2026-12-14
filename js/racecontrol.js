@@ -3,7 +3,7 @@
 // and closing gaps after a DNF or no-show. Nothing is sent from the app: the admin tells teams by phone.
 // ---------------------------------------------------------------------------
 import { sb, now, penCell, fmt, $, $$, esc, toast, errMsg, prompt2 } from './core.js';
-import { DEFAULT_CFG, cfgOf, calibrate, chooseLane, pickNext, tightenPlan, deskState, laneOf, plannedReport, plannedStart, todayDay, hhmm, dayStart } from './sched.js';
+import { DEFAULT_CFG, cfgOf, calibrate, chooseLane, pickNext, deskState, laneOf, plannedReport, plannedStart, todayDay, hhmm, dayStart } from './sched.js';
 
 const MIN = 60000;
 let ctx = null;          // { store, me, render, openTeam }
@@ -118,7 +118,6 @@ export function renderRace(pane, c, mode = 'live') {
   const pk = concrete ? pickNext(readyTeams(views, t, cfg), all, t, cfg, seg) : { team: null, ...chooseLane(all, t, cfg, seg) };
   const nx = pk.team;
   const ch = pk;
-  const tighten = concrete && isToday ? tightenPlan(views, rcDay, all, t, cfg, seg) : [];
   const released = views.filter((v) => st(v) === 'released');
   const unassigned = all.filter((v) => v.team.day == null).length;
 
@@ -150,9 +149,6 @@ export function renderRace(pane, c, mode = 'live') {
       ${released.length ? `<div class="mono" style="margin-top:10px;font-size:13px">Sent to start, not started yet: ${released.map((v) => `<b>${esc(v.team.name)}</b> → ${v.team.lane}1 <span class="${t - ts(v.team.called_at) > 3 * MIN ? 'red' : 'muted'}" data-ago="${v.team.called_at}"></span> <button class="sm ghost" data-unrel="${v.team.id}">Undo</button>`).join(' · ')}</div>` : ''}
       ${deskHtml}
       ${isToday && drift >= 10 ? `<div class="mono amber" style="margin-top:10px;font-size:13px;padding:8px;border:1px solid var(--amber);border-radius:8px">Running about ${drift} min behind the plan. Tell late teams by phone; their printed times stay as they are.</div>` : ''}
-      ${tighten.length ? `<div class="row between" style="margin-top:10px;padding:8px;border:1px solid var(--lime);border-radius:8px">
-        <span class="mono" style="font-size:13px">${tighten.length} later team${tighten.length > 1 ? 's' : ''} on Day ${rcDay} can be called earlier (up to ${Math.round(Math.max(...tighten.map((x) => x.from - x.to)) / MIN)} min). Teams already here or started are not touched.</span>
-        <button class="sm primary" data-tighten>Review and move up</button></div>` : ''}
     </div>`;
 
   const OUT = ['noshow', 'dq', 'dnf'];
@@ -229,7 +225,6 @@ export function renderRace(pane, c, mode = 'live') {
   $$('[data-unrel]', pane).forEach((b) => b.addEventListener('click', () => upd('teams', { called_at: null, lane: null }, { id: b.dataset.unrel }, 'Undone')));
   $$('[data-setday]', pane).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); upd('teams', { day: +b.dataset.d }, { id: b.dataset.setday }, `Moved to Day ${b.dataset.d}`); }));
   $$('[data-plan]', pane).forEach((b) => b.addEventListener('click', () => planDay(b.dataset.plan)));
-  $$('[data-tighten]', pane).forEach((b) => b.addEventListener('click', () => applyTighten(tighten)));
   $('#driver', pane)?.addEventListener('change', (e) => { driver = e.target.checked; localStorage.setItem('gyrox.rc.driver', driver ? '1' : '0'); });
   $('#cfgf', pane)?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -257,27 +252,6 @@ async function planDay(day) {
   }
   toast(`Report times set · last pair ${hhmm(last)}`);
   ctx.store.loadAll();
-}
-
-// Shows the proposed earlier report times and applies them after one OK. One day only.
-async function applyTighten(plan) {
-  if (!plan.length) return toast('Nothing to move up', true);
-  const lines = plan.map((x) => `${x.v.team.name}: ${hhmm(x.from)} → ${hhmm(x.to)}`).join('\n');
-  if (!confirm(`Call these teams earlier? Tell them by phone.\n\n${lines}\n\nOnly this day changes. Nobody is moved earlier than the lanes can safely take them.`)) return;
-  for (const x of plan) {
-    const { error } = await sb.from('teams').update({ report_at: iso(x.to) }).eq('id', x.v.team.id);
-    if (error) return toast(errMsg(error), true);
-  }
-  toast(`${plan.length} report times moved up`);
-  ctx.store.loadAll();
-}
-// Used right after a DNF or no-show: offer to close the gap for that team's day.
-export function offerTighten(team) {
-  const store = ctx.store, t = now(), cfg = cfgOf(store);
-  const day = team.day ?? todayDay(cfg, t);
-  if (!day || String(todayDay(cfg, t)) !== String(day)) return;
-  const all = store.views(t);
-  applyTighten(tightenPlan(dayViews(store, day, t), day, all, t, cfg, calibrate(all)));
 }
 
 export { fmt };
