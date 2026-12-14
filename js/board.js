@@ -95,7 +95,7 @@ function startReel() {
   v.muted = true; v.playsInline = true; v.preload = 'auto'; v.setAttribute('aria-hidden', 'true');
   bg.prepend(v); bg.insertAdjacentHTML('afterbegin', '<div class="reel-shade"></div>');
   let i = 1, found = 0;
-  const load = () => { v.classList.remove('on'); v.src = `media/bg/${i}.mp4`; v.play().catch(() => {}); };
+  const load = () => { v.classList.remove('on'); v.src = `media/bg/${i}.mp4?v=3`; v.play().catch(() => {}); };
   v.addEventListener('playing', () => { found = Math.max(found, i); v.classList.add('on'); });
   v.addEventListener('ended', () => { i = i >= 8 ? 1 : i + 1; load(); });
   v.addEventListener('error', () => {
