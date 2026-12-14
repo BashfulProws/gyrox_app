@@ -146,7 +146,7 @@ export function renderRace(pane, c, mode = 'live') {
         <div class="row">${nx ? `${ch.ok ? `<button class="primary big" data-rel="${nx.team.id}" data-lane="${ch.lane}">Send to ${ch.lane}1</button>` : ''}
           <button class="sm ghost" data-relforce="${nx.team.id}">Send anyway…</button>` : ''}</div>
       </div>
-      ${released.length ? `<div class="mono" style="margin-top:10px;font-size:13px">Sent to start, not started yet: ${released.map((v) => `<b>${esc(v.team.name)}</b> → ${v.team.lane}1 <span class="${t - ts(v.team.called_at) > 3 * MIN ? 'red' : 'muted'}" data-ago="${v.team.called_at}"></span> <button class="sm ghost" data-unrel="${v.team.id}">Undo</button>`).join(' · ')}</div>` : ''}
+      ${released.length ? `<div class="mono" style="margin-top:10px;font-size:13px">Sent to start, not started yet: ${released.map((v) => `<b>${esc(v.team.name)}</b> → ${v.team.lane}1 <span class="${t - ts(v.team.called_at) > 3 * MIN ? 'red' : 'muted'}" data-ago="${v.team.called_at}"></span> <button class="sm ghost" data-unrel="${v.team.id}">Take back</button>`).join(' · ')}</div>` : ''}
       ${deskHtml}
       ${isToday && drift >= 10 ? `<div class="mono amber" style="margin-top:10px;font-size:13px;padding:8px;border:1px solid var(--amber);border-radius:8px">Running about ${drift} min behind the plan. Tell late teams by phone; their printed times stay as they are.</div>` : ''}
     </div>`;
@@ -171,7 +171,8 @@ export function renderRace(pane, c, mode = 'live') {
       <td><span class="chip ${col}">${lbl}${lane && ['released', 'racing'].includes(s) ? ' · ' + lane : ''}</span>${v.openPause ? ' <span class="chip amber">Paused</span>' : ''}
         ${v.current ? `<span class="mono muted" style="font-size:11px">${esc(v.current.post)}</span>` : ''}
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
-        ${s === 'warming' ? `<button class="sm" data-readynow="${v.team.id}">Ready now</button>` : ''}</td>
+        ${s === 'warming' ? `<button class="sm" data-readynow="${v.team.id}">Ready now</button>` : ''}
+        ${s === 'released' ? `<button class="sm ghost" data-unrel="${v.team.id}">Take back</button>` : ''}</td>
       <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
       <td class="num red">${penCell(v)}</td>
       <td class="num lime" data-tid="${v.team.id}" data-k="total"></td>
@@ -230,7 +231,7 @@ export function renderRace(pane, c, mode = 'live') {
     toast('Ready');
     await ctx.store.loadAll().catch(() => {});
   }));
-  $$('[data-unrel]', pane).forEach((b) => b.addEventListener('click', () => upd('teams', { called_at: null, lane: null }, { id: b.dataset.unrel }, 'Undone')));
+  $$('[data-unrel]', pane).forEach((b) => b.addEventListener('click', (e) => e.stopPropagation() || upd('teams', { called_at: null, lane: null }, { id: b.dataset.unrel }, 'Undone')));
   $$('[data-setday]', pane).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); upd('teams', { day: +b.dataset.d }, { id: b.dataset.setday }, `Moved to Day ${b.dataset.d}`); }));
   $$('[data-plan]', pane).forEach((b) => b.addEventListener('click', () => planDay(b.dataset.plan)));
   $('#driver', pane)?.addEventListener('change', (e) => { driver = e.target.checked; localStorage.setItem('gyrox.rc.driver', driver ? '1' : '0'); });
