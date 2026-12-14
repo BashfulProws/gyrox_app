@@ -172,7 +172,8 @@ export function renderRace(pane, c, mode = 'live') {
         ${v.current ? `<span class="mono muted" style="font-size:11px">${esc(v.current.post)}</span>` : ''}
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
         ${s === 'warming' ? `<button class="sm" data-readynow="${v.team.id}">Ready now</button>` : ''}
-        ${s === 'released' ? `<button class="sm ghost" data-unrel="${v.team.id}">Take back</button>` : ''}</td>
+        ${s === 'released' ? `<button class="sm ghost" data-unrel="${v.team.id}">Take back</button>` : ''}
+        ${['expected', 'late', 'warming', 'ready'].includes(s) ? `<button class="sm ghost" data-sendany="${v.team.id}">Send to start…</button>` : ''}</td>
       <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
       <td class="num red">${penCell(v)}</td>
       <td class="num lime" data-tid="${v.team.id}" data-k="total"></td>
@@ -222,6 +223,12 @@ export function renderRace(pane, c, mode = 'live') {
   $$('[data-relforce]', pane).forEach((b) => b.addEventListener('click', async () => {
     const v = store_.views().find((x) => x.team.id === b.dataset.relforce);
     const r = await prompt2({ title: `Send ${v.team.name} now, before the safe time?`, fields: [{ name: 'lane', label: 'Lane', type: 'select', options: [['A', 'Lane A (A1)'], ['B', 'Lane B (B1)']], value: ch.lane }], submit: 'Send to start' });
+    if (r) release(v, r.lane);
+  }));
+  $$('[data-sendany]', pane).forEach((b) => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const v = store_.views().find((x) => x.team.id === b.dataset.sendany);
+    const r = await prompt2({ title: `Send ${v.team.name} to the start now?`, fields: [{ name: 'lane', label: 'Lane', type: 'select', options: [['A', 'Lane A (A1)'], ['B', 'Lane B (B1)']], value: v.team.size === 2 ? 'B' : 'A' }], submit: 'Send to start' });
     if (r) release(v, r.lane);
   }));
   $$('[data-readynow]', pane).forEach((b) => b.addEventListener('click', async (e) => {
