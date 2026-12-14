@@ -173,6 +173,7 @@ export function renderRace(pane, c, mode = 'live') {
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
         ${s === 'warming' ? `<button class="sm" data-readynow="${v.team.id}">Ready now</button>` : ''}
         ${s === 'released' ? `<button class="sm ghost" data-unrel="${v.team.id}">Take back</button>` : ''}
+        ${s === 'racing' ? (v.openPause ? `<button class="sm" data-resume="${v.team.id}">Resume timer</button>` : `<button class="sm ghost" data-pausetimer="${v.team.id}">Pause timer</button>`) : ''}
         ${['expected', 'late', 'warming', 'ready'].includes(s) ? `<button class="sm ghost" data-sendany="${v.team.id}">Send to start…</button>` : ''}</td>
       <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
       <td class="num red">${penCell(v)}</td>
@@ -224,6 +225,22 @@ export function renderRace(pane, c, mode = 'live') {
     const v = store_.views().find((x) => x.team.id === b.dataset.relforce);
     const r = await prompt2({ title: `Send ${v.team.name} now, before the safe time?`, fields: [{ name: 'lane', label: 'Lane', type: 'select', options: [['A', 'Lane A (A1)'], ['B', 'Lane B (B1)']], value: ch.lane }], submit: 'Send to start' });
     if (r) release(v, r.lane);
+  }));
+  $$('[data-pausetimer]', pane).forEach((b) => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const { data: ses } = await sb.auth.getSession();
+    const { error } = await sb.from('pauses').insert({ team_id: b.dataset.pausetimer, scope: 'parent', reason: 'Waiting: two teams at one station', paused_by: ses?.session?.user?.id });
+    if (error) return toast(errMsg(error), true);
+    toast('Timer paused');
+    await ctx.store.loadAll().catch(() => {});
+  }));
+  $$('[data-resume]', pane).forEach((b) => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const { data: ses } = await sb.auth.getSession();
+    const { error } = await sb.from('pauses').update({ resumed_at: iso(now()), resumed_by: ses?.session?.user?.id }).eq('team_id', b.dataset.resume).is('resumed_at', null);
+    if (error) return toast(errMsg(error), true);
+    toast('Timer running');
+    await ctx.store.loadAll().catch(() => {});
   }));
   $$('[data-sendany]', pane).forEach((b) => b.addEventListener('click', async (e) => {
     e.stopPropagation();
