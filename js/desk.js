@@ -93,7 +93,13 @@ function render() {
   const q = $('#q');
   q.addEventListener('input', () => { filter = q.value; clearTimeout(render.t); render.t = setTimeout(render, 250); });
   if (hadFocus) { q.focus(); q.setSelectionRange(99, 99); }
-  $$('[data-arr]').forEach((b) => b.addEventListener('change', () => act(b.dataset.arr, b.checked ? 'arrive' : 'unarrive', b.checked ? 'Arrived ✓' : 'Arrival cleared')));
+  $$('[data-arr]').forEach((b) => b.addEventListener('change', async () => {
+    if (!b.checked) return act(b.dataset.arr, 'unarrive', 'Arrival cleared');
+    const t = store.teams.get(b.dataset.arr);
+    const r = await prompt2({ title: `${t?.name || 'Team'}: are all members here?`, fields: [{ name: 'all', label: `Members: ${t?.members || '—'}`, type: 'select', options: [['yes', 'Yes, everyone is here'], ['no', 'Not everyone yet, tick arrival anyway']], value: 'yes' }], submit: 'Tick arrival' });
+    if (!r) { b.checked = false; return; }
+    act(b.dataset.arr, 'arrive', r.all === 'no' ? 'Arrived ✓ (not everyone yet)' : 'Arrived ✓');
+  }));
   $$('[data-ns]').forEach((b) => b.addEventListener('click', () => { if (confirm('Mark this team as a no-show?')) act(b.dataset.ns, 'noshow', 'Marked no-show'); }));
   $$('[data-uns]').forEach((b) => b.addEventListener('click', () => act(b.dataset.uns, 'unnoshow', 'No-show cleared')));
 }
