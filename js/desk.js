@@ -26,7 +26,7 @@ async function boot() {
   // The desk login shows as on duty while this page is open; if the admin moves it, leave the desk.
   if (me.role === 'volunteer') {
     const duty = async () => { const { data } = await sb.rpc('go_on_duty'); if (data && data.post !== 'DESK') location.reload(); };
-    duty(); setInterval(duty, 8000);
+    duty(); setInterval(duty, 15000);
   }
   await syncClock();
   store = createStore({ onChange: render, withProfiles: false, extra: ['event_config'] });

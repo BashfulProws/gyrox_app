@@ -45,7 +45,7 @@ async function boot() {
   await store.loadAll().catch((e) => toast(errMsg(e), true));
   render();
   setInterval(tick, 100);
-  setInterval(dutyTick, 4000);
+  setInterval(dutyTick, 12000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) dutyTick(); });
 }
 
@@ -65,7 +65,7 @@ function waiting() {
     const { data } = await sb.rpc('go_on_duty');
     if (data?.post) location.reload();
   };
-  setInterval(poll, 3000);
+  setInterval(poll, 8000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 }
 

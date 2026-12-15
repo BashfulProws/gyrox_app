@@ -186,7 +186,7 @@ async function forcedOut() {
 export function watchSession() {
   if (watching) return;
   watching = true;
-  setInterval(checkSession, 8000);
+  setInterval(checkSession, 20000);   // lighter on the database during the event (was 8 s)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession(); });
   sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.replace(location.pathname); });
 }
@@ -231,7 +231,9 @@ export function createStore({ onChange, withProfiles = true, extra = [] } = {}) 
     notify();
   });
 
-  setInterval(() => loadAll().catch(() => {}), 20000);
+  // safety reload; slower and de-synchronised so 50 phones never hit the database in the same second (was 20 s)
+  const safety = () => setTimeout(() => { loadAll().catch(() => {}).finally(safety); }, 40000 + Math.random() * 20000);
+  safety();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadAll().catch(() => {}); syncClock(); } });
   setInterval(syncClock, 5 * 60000);
 
