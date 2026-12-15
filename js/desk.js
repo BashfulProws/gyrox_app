@@ -1,6 +1,6 @@
 // Registration desk screen: tick teams in as they reach the MPH desk. Shown inside volunteer.html for the login allotted to DESK (and for the admin at volunteer.html#desk).
 import { sb, configured, createStore, syncClock, getProfile, signOut, loginForm, notConfiguredHtml, now, $, $$, esc, toast, errMsg, brandBar, prompt2, watchSession } from './core.js';
-import { cfgOf, deskState, hhmm, todayDay } from './sched.js';
+import { cfgOf, deskState, hhmm, todayDay, memberCount } from './sched.js';
 import { lateTag } from './racecontrol.js';
 
 const app = $('#app');
@@ -69,7 +69,7 @@ function render() {
       <div class="row mono" style="font-size:12px">${['expected', 'late', 'warming', 'ready', 'racing'].map((s) => `<span class="chip ${STATE[s][1]}">${count(s)} ${STATE[s][0].toLowerCase()}</span>`).join('')}</div>
     </div>
     <input id="q" placeholder="Search team or player name" value="${esc(filter)}" style="margin-bottom:12px;font-size:18px">
-    <div class="panel plain scroll-x"><table class="desk-t">
+    <div class="panel plain scroll-x"><table class="desk-t wave-t">
       <thead><tr><th>Slot</th><th>Team</th><th>Report</th><th>Arrived</th><th>Status</th><th></th></tr></thead>
       <tbody>${(() => {
         // Group the rows into report waves (same day + report time) so 6:15 PM and 7:30 PM are easy to tell apart.
@@ -96,7 +96,7 @@ function render() {
         const overdue = s === 'late' ? Math.round((t - new Date(v.team.report_at).getTime()) / MIN) : 0;
         return head + `<tr class="slot-r ${cls} ${s === 'late' ? 'late-row' : ''}">
           <td class="mono dt-q">${v.team.queue_no ? '#' + v.team.queue_no : ''}</td>
-          <td class="dt-name"><b class="display" style="font-size:17px">${esc(v.team.name)}</b><div class="muted" style="font-size:12px">${esc(v.team.members)}</div></td>
+          <td class="dt-name"><b class="display" style="font-size:17px">${esc(v.team.name)}</b><span class="mem">${memberCount(v.team) || 'no'} member${memberCount(v.team) === 1 ? '' : 's'}</span><div class="muted" style="font-size:12px">${esc(v.team.members)}</div></td>
           <td class="mono dt-rep"><span class="m-only muted">Report </span>${v.team.report_at ? hhmm(new Date(v.team.report_at).getTime()) : '—'}${overdue ? `<div class="red mono" style="font-size:11px">${overdue} min overdue</div>` : ''}</td>
           <td class="dt-arr"><label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" data-arr="${v.team.id}" ${v.team.arrived_at ? 'checked' : ''} ${v.team.called_at || v.raceStart ? 'disabled' : ''} style="width:28px;height:28px">
             <span class="mono muted" style="font-size:11px"><span class="m-only">${v.team.arrived_at ? '' : 'Arrived?'}</span>${v.team.arrived_at ? hhmm(new Date(v.team.arrived_at).getTime()) : ''}</span></label>${v.team.arrived_at ? lateTag(v.team) : ''}</td>

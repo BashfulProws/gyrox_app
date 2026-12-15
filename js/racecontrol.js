@@ -3,7 +3,7 @@
 // and closing gaps after a DNF or no-show. Nothing is sent from the app: the admin tells teams by phone.
 // ---------------------------------------------------------------------------
 import { sb, now, penCell, fmt, $, $$, esc, toast, errMsg, prompt2 } from './core.js';
-import { DEFAULT_CFG, cfgOf, calibrate, canRelease, preferredLane, chooseLane, pickNext, deskState, laneOf, plannedReport, plannedStart, todayDay, hhmm, dayStart } from './sched.js';
+import { DEFAULT_CFG, cfgOf, calibrate, memberCount, canRelease, preferredLane, chooseLane, pickNext, deskState, laneOf, plannedReport, plannedStart, todayDay, hhmm, dayStart } from './sched.js';
 
 const MIN = 60000;
 let ctx = null;          // { store, me, render, openTeam }
@@ -293,13 +293,30 @@ export function renderRace(pane, c, mode = 'live') {
     const sx = st(v);
     return tState === 'all' || sx === tState || (tState === 'out' && OUT.includes(sx));
   });
+  // Group the list into report waves (day + report time), like the desk page.
+  const wkey = (v) => (v.team.report_at ? `${v.team.day ?? '-'}|${hhmm(ts(v.team.report_at))}` : `${v.team.day ?? '-'}|none`);
+  const wkeys = [...new Set(fview.map(wkey))];
+  const wbyday = new Map(); wkeys.forEach((k) => { const d = k.split('|')[0]; wbyday.set(d, [...(wbyday.get(d) || []), k]); });
+  const wcls = (k) => `w${Math.min((wbyday.get(k.split('|')[0]) || []).indexOf(k), 2)}`;
+  const showWaves = !tQuery.trim() && tState === 'all';
+  let lastW = null;
   const rows = fview.map((v) => {
+    const wk = wkey(v), wc = wcls(wk);
+    let whead = '';
+    if (showWaves && wk !== lastW) {
+      lastW = wk;
+      const g = fview.filter((x) => wkey(x) === wk);
+      const arrived = g.filter((x) => x.team.arrived_at || x.raceStart || x.team.called_at).length;
+      const out = g.filter((x) => x.team.no_show || x.dnf).length;
+      const [dd, tt] = wk.split('|');
+      whead = `<tr class="slot-h ${wc}"><td colspan="10"><span class="slot-t">${tt === 'none' ? 'No report time' : tt}</span><span class="slot-m">${dd === '-' ? 'Test' : 'Day ' + dd} · ${g.length} teams · <b>${arrived} arrived</b>${out ? ` · ${out} out` : ''}</span></td></tr>`;
+    }
     const s = st(v);
     const [lbl, col] = STATE[s];
     const lane = laneOf(v);
-    return `<tr class="click" data-row="${v.team.id}" data-open="${v.team.id}">
+    return whead + `<tr class="click slot-r ${wc}" data-row="${v.team.id}" data-open="${v.team.id}">
       <td class="mono">${v.team.queue_no ?? ''}</td>
-      <td><b>${esc(v.team.name)}</b><div class="muted" style="font-size:11px">${esc(v.team.members) || 'No members yet'} <button class="sm ghost" data-members="${v.team.id}" style="padding:1px 8px;font-size:11px">Edit members</button></div></td>
+      <td><b>${esc(v.team.name)}</b><span class="mem">${memberCount(v.team) || 'no'} member${memberCount(v.team) === 1 ? '' : 's'}</span><div class="muted" style="font-size:11px">${esc(v.team.members) || 'No members yet'} <button class="sm ghost" data-members="${v.team.id}" style="padding:1px 8px;font-size:11px">Edit members</button></div></td>
       <td>${v.team.day ?? 'Test'}</td>
       <td class="mono">${v.team.report_at ? hhmm(ts(v.team.report_at)) : '—'}</td>
       <td class="mono">${v.team.arrived_at ? `<span class="lime">✓</span> <span class="muted" style="font-size:11px">${hhmm(ts(v.team.arrived_at))}</span> ${lateTag(v.team)}` : '<span class="muted">—</span>'}</td>
@@ -337,7 +354,7 @@ export function renderRace(pane, c, mode = 'live') {
       <input id="tq" placeholder="Search team or member name" value="${esc(tQuery)}" style="max-width:320px" data-keep>
       <div class="seg-ctl" style="max-width:100%;overflow-x:auto">${FILTERS.map(([k, l]) => `<button data-tstate="${k}" class="${tState === k ? 'active' : ''}">${l} ${fcount(k)}</button>`).join('')}</div>
     </div>
-    <div class="panel plain scroll-x"><table>
+    <div class="panel plain scroll-x"><table class="wave-t">
       <thead><tr><th>Q#</th><th>Team</th><th>Day</th><th>Report</th><th>Arrived</th><th>Where</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th>${rcDay === '—' ? '<th>Set day</th>' : ''}</tr></thead>
       <tbody>${rows || `<tr><td colspan="10" class="empty">No teams match.</td></tr>`}</tbody></table>
       <p class="muted mono" style="font-size:12px">Tap a team to see and fix every time, pause and penalty, or to disqualify. Arrivals are ticked on the <a href="volunteer.html#desk" target="_blank">registration desk page ↗</a>.</p></div>`;

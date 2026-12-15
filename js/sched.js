@@ -133,6 +133,9 @@ export function laneOthers(views, lane, t, cfg, seg) {
   return out;
 }
 
+// Number of names listed in Members (separated by commas, & or 'and').
+export const memberCount = (tm) => String(tm?.members || '').split(/,|\n|&|;|\band\b/i).map((x) => x.trim()).filter(Boolean).length;
+
 // Team size: the Size field (2 or 3), else counted from the names in Members; null if unknown.
 export function teamSize(tm) {
   if (tm?.size === 2 || tm?.size === 3) return tm.size;
