@@ -133,7 +133,9 @@ function renderSpot() {
 function draw() {
   if (!store) return;
   renderSpot();
-  const { finished, onCourse, dq, waiting } = rankViews(store.views());
+  const over = !!readBs().over;   // event over: final results only
+  const { finished, onCourse: onCourse0, dq, waiting } = rankViews(store.views());
+  const onCourse = over ? [] : onCourse0;
   const small = matchMedia('(max-width: 820px), (orientation: portrait)').matches;
   detectFinishes(finished);
   // Two full-screen views that take turns every 10 s: the ranked Leaderboard and Still racing.
@@ -145,16 +147,18 @@ function draw() {
   if (small) seq.push({ view: 'both', pg: 0, pages: 1 });
   else {
     for (const [view, list] of [['lb', fin], ['race', race]]) {
+      if (over && view === 'race') continue;
       const pages = Math.max(1, Math.ceil(list.length / PER));
       if (list.length) for (let p = 0; p < pages; p++) seq.push({ view, pg: p, pages });
     }
   }
   const cur = seq.length ? seq[pageIdx % seq.length] : { view: 'lb', pg: 0, pages: 1 };
+  document.body.classList.toggle('final', over);
   const list = cur.view === 'both' ? [...fin, ...race] : cur.view === 'race' ? race : fin;
   const shown = cur.view === 'both' ? list : list.slice(cur.pg * PER, cur.pg * PER + PER);
   const pageNote = cur.pages > 1 ? `<div class="lb-page">Page ${cur.pg + 1} of ${cur.pages}</div>` : '';
   $('#lbtitle').textContent = cur.view === 'race' ? 'Still racing' : 'Leaderboard';
-  $('#lbcount').innerHTML = `<span class="b-tabs"><i class="${cur.view !== 'race' ? 'on' : ''}">Leaderboard ${finished.length}</i><i class="${cur.view === 'race' ? 'on' : ''}">Still racing ${onCourse.length}</i></span>`;
+  $('#lbcount').innerHTML = `<span class="b-tabs"><i class="${cur.view !== 'race' ? 'on' : ''}">Leaderboard ${finished.length}</i>${over ? '' : `<i class="${cur.view === 'race' ? 'on' : ''}">Still racing ${onCourse.length}</i>`}</span>`;
   const before = new Map($$('#lb [data-row]').map((el) => [el.dataset.row, el.getBoundingClientRect().top]));
   $('#lb').innerHTML = shown.map((it) => {
     const v = it.v;
@@ -179,14 +183,14 @@ function draw() {
       ${leader0 ? `<div class="sd-v">${esc(leader0.team.name)}</div><div class="sd-t">${fmt(leader0.totalMs)}${second ? `<span class="sd-gap">+${fmt(second.totalMs - leader0.totalMs, { tenths: false })} ahead</span>` : ''}</div>` : '<div class="sd-v dim">Waiting for the first finisher</div>'}</div>
     <div class="sd-row">
       <div class="sd-card"><div class="sd-k">Just finished</div>${lastFin ? `<div class="sd-v sm">${esc(lastFin.team.name)}</div><div class="sd-t sm">${fmt(lastFin.totalMs)}</div>` : '<div class="sd-v sm dim">-</div>'}</div>
-      <div class="sd-card"><div class="sd-k">Teams</div><div class="sd-n"><b>${finished.length}</b> finished<br><b class="lime">${onCourse.length}</b> racing<br><b>${waiting.length}</b> to start${dq.length ? `<br><b class="red">${dq.length}</b> out` : ''}</div></div>
+      <div class="sd-card"><div class="sd-k">Teams</div><div class="sd-n"><b>${finished.length}</b> finished${over ? '' : `<br><b class="lime">${onCourse.length}</b> racing<br><b>${waiting.length}</b> to start`}${dq.length ? `<br><b class="red">${dq.length}</b> out` : ''}</div></div>
     </div>`;
   const leader = finished[0];
   const latest = [...finished].sort((a, b) => b.finish - a.finish).slice(0, 3);
   const tkItems = [
-    `<span class="big">${leader ? `Leader · ${esc(leader.team.name)} · ${fmt(leader.totalMs)}` : 'Run to the finish'}</span>`,
-    ...latest.map((v) => `<span>Just finished · ${esc(v.team.name)} · ${fmt(v.totalMs)}</span>`),
-    `<span>${onCourse.length} on course</span>`,
+    `<span class="big">${over ? (leader ? `Final results · Winner · ${esc(leader.team.name)} · ${fmt(leader.totalMs)}` : 'Final results') : leader ? `Leader · ${esc(leader.team.name)} · ${fmt(leader.totalMs)}` : 'Run to the finish'}</span>`,
+    ...(over ? [] : latest.map((v) => `<span>Just finished · ${esc(v.team.name)} · ${fmt(v.totalMs)}</span>`)),
+    ...(over ? [`<span>${finished.length} teams finished</span>`] : [`<span>${onCourse.length} on course</span>`]),
     '<span>Burpee Broad Jumps ▸ 1 km ▸ Weighted Lunges ▸ 1 km ▸ Farmer\'s Carry ▸ 1 km ▸ Spider-Man Crawl ▸ 1 km ▸ Clock stops</span>',
     '<span>14–15 Dec 2026 · MPH · GIM</span>',
   ].join('<span class="dot">◆</span>');
@@ -204,9 +208,10 @@ function tickTimes() {
   // Beta: no running clock until admin turns on Live mode (Projector tab).
   const waiting = isWaiting();
   const live = !!readBs().live && !waiting;
-  const ck = waiting ? 'WAITING' : live ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'BETA · TEST';
-  if ($('#clock').textContent !== ck) { $('#clock').textContent = ck; $('#clock').classList.toggle('beta', !live); }
-  const lt = live ? 'Live' : 'GYROX 26';
+  const over = !!readBs().over;
+  const ck = over ? 'FINAL' : waiting ? 'WAITING' : live ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'BETA · TEST';
+  if ($('#clock').textContent !== ck) { $('#clock').textContent = ck; $('#clock').classList.toggle('beta', !live && !over); }
+  const lt = over ? 'Final' : live ? 'Live' : 'GYROX 26';
   if ($('#btlive').textContent !== lt) $('#btlive').textContent = lt;
   $$('[data-tid]').forEach((el) => {
     const tm = store.teams.get(el.dataset.tid);
