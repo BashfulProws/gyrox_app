@@ -219,3 +219,11 @@ body.board { overflow: hidden; height: 100vh; font-size: 1.4vw; }
 .lb-row.racing .lb-mem { font-size: 1.05vw; margin-top: .3vh; }
 .lb-row.p1 .lb-mem { color: rgba(236,240,226,.88); }
 @media (max-width: 820px), (orientation: portrait) { .lb-mem { font-size: 11px; margin-top: 3px; } .lb-mem span + span::before { margin: 0 5px; } .lb-row.racing .lb-mem { font-size: 10px; } }
+
+/* ---- Seamless video + frosted side cards (no frames) ---- */
+.b-vid { border: 0; border-radius: 0; background: transparent; overflow: visible; max-height: 38vh;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent), linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent);
+  -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent), linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent); mask-composite: intersect; }
+.b-vid video { mix-blend-mode: screen; }   /* the GYROX loop's black drops out, so the lime reel shows through */
+.sd-card { border: 0; border-top: .25vh solid var(--lime); background: rgba(8,10,5,.52); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.sd-card.lead { background: linear-gradient(90deg, rgba(220,255,30,.14), rgba(8,10,5,.52) 70%); }
