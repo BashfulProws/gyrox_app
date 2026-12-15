@@ -104,6 +104,9 @@ function startReel() {
   });
   load();
 }
+// Team members: stored as one text field ("A, B, C"). Shown as a quiet second line under the team name.
+const memberNames = (tm) => String(tm.members || '').split(/,|\n|&|;|\band\b/i).map((x) => x.trim()).filter(Boolean);
+const membersLine = (tm) => { const n = memberNames(tm); return n.length ? `<div class="lb-mem">${n.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''; };
 const where = (v) => (v.openPause ? '<span class="amber">Paused</span>' : v.current ? `${esc(SEQS[v.current.seq - 1].name)} · ${v.current.post}` : `Heading to ${segLabel(v.nextSeq)}`);
 
 function draw() {
@@ -136,12 +139,12 @@ function draw() {
     if (it.kind === 'fin') return `
     <div class="lb-row p${it.rank}" data-row="${v.team.id}">
       <div class="lb-rank">${String(it.rank).padStart(2, "0")}</div>
-      <div class="lb-main"><div class="lb-name">${esc(v.team.name)}</div></div>
+      <div class="lb-main"><div class="lb-name">${esc(v.team.name)}</div>${membersLine(v.team)}</div>
       <div><div class="lb-time">${fmt(v.totalMs)}</div>${v.penaltyCount ? `<div class="lb-pen">incl. ${v.penaltyCount} penalt${v.penaltyCount === 1 ? 'y' : 'ies'} · +${v.penaltySec}s</div>` : ''}</div>
     </div>`;
     return `<div class="lb-row racing" data-row="${v.team.id}">
       <div class="lb-rank run">${v.current ? v.current.post : '…'}</div>
-      <div class="lb-main"><div class="lb-name">${esc(v.team.name)}</div><div class="lb-where">${where(v)}${v.penaltySec ? ` · <span class="red">+${v.penaltySec}s</span>` : ''}</div>${strip(v)}</div>
+      <div class="lb-main"><div class="lb-name">${esc(v.team.name)}</div>${membersLine(v.team)}<div class="lb-where">${where(v)}${v.penaltySec ? ` · <span class="red">+${v.penaltySec}s</span>` : ''}</div>${strip(v)}</div>
       <div class="lb-time live" data-tid="${v.team.id}"></div>
     </div>`;
   }).join('') + pageNote || '<div class="b-empty">No team on course yet. The first team across the line takes the top spot.</div>';

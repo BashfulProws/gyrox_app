@@ -210,3 +210,12 @@ body.board { overflow: hidden; height: 100vh; font-size: 1.4vw; }
 .b-bg video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; opacity: 0; filter: brightness(.7) contrast(1.15) saturate(1.1); transition: opacity 1.2s; }
 .b-bg video.on { opacity: 1; }
 .b-bg .reel-shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(11,11,12,.4), rgba(11,11,12,.12) 40%, rgba(11,11,12,.55)); }
+
+/* ---- Team members under the team name ---- */
+.lb-mem { display: flex; flex-wrap: nowrap; overflow: hidden; margin-top: .5vh; font-family: var(--mono); font-size: 1.05vw; font-weight: 500; line-height: 1.2; color: rgba(236,240,226,.72); white-space: nowrap; }
+.lb-mem span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lb-mem span + span::before { content: '/'; color: var(--lime-dim); margin: 0 .55vw; }
+.lb-main { min-width: 0; }
+.lb-row.racing .lb-mem { font-size: 1.05vw; margin-top: .3vh; }
+.lb-row.p1 .lb-mem { color: rgba(236,240,226,.88); }
+@media (max-width: 820px), (orientation: portrait) { .lb-mem { font-size: 11px; margin-top: 3px; } .lb-mem span + span::before { margin: 0 5px; } .lb-row.racing .lb-mem { font-size: 10px; } }
