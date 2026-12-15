@@ -203,6 +203,7 @@ html, body { overflow-x: hidden; }
   .desk-t td { display: block; padding: 0; border: 0; text-align: left; }
   .desk-t .dt-name { grid-column: 1 / -1; }
   .desk-t .dt-arr label span { font-size: 12px !important; }
+  .desk-t .dt-mem { grid-column: 1 / -1; text-align: left; font-size: 12px; }
   .desk-t .dt-rep { grid-column: 1 / -1; order: 1; font-size: 12px; }
   .desk-t .dt-act { grid-column: 1 / -1; order: 2; display: flex; gap: 8px; white-space: normal !important; }
   .desk-t .dt-act:empty { display: none; }
@@ -423,6 +424,7 @@ body.calm .v1-code { font-stretch: 100%; }
 .wave-t .slot-h .slot-m b { color: var(--text); }
 .wave-t .slot-r td:first-child { box-shadow: inset 5px 0 0 var(--wc); }
 .wave-t .w0 { --wc: var(--lime); } .wave-t .w1 { --wc: var(--lime); } .wave-t .w2 { --wc: #ffb020; }
+.mbrs { text-align: center; font-weight: 700; width: 3.2em; }
 .wave-t .mem { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 1px 7px; margin-left: 6px; white-space: nowrap; font-weight: 400; }
 @media (max-width: 720px) {
   .desk-t .slot-h td { display: block; padding: 16px 0 8px; grid-column: 1 / -1; }

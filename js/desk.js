@@ -70,7 +70,7 @@ function render() {
     </div>
     <input id="q" placeholder="Search team or player name" value="${esc(filter)}" style="margin-bottom:12px;font-size:18px">
     <div class="panel plain scroll-x"><table class="desk-t wave-t">
-      <thead><tr><th>Slot</th><th>Team</th><th>Report</th><th>Arrived</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Slot</th><th>Team</th><th class="num">Mbrs</th><th>Report</th><th>Arrived</th><th>Status</th><th></th></tr></thead>
       <tbody>${(() => {
         // Group the rows into report waves (same day + report time) so 6:15 PM and 7:30 PM are easy to tell apart.
         const key = (v) => (v.team.report_at ? `${v.team.day ?? '-'}|${hhmm(new Date(v.team.report_at).getTime())}` : `${v.team.day ?? '-'}|none`);
@@ -89,14 +89,15 @@ function render() {
           const arrived = g.filter((x) => x.team.arrived_at || x.raceStart || x.team.called_at).length;
           const out = g.filter((x) => x.team.no_show || x.dnf).length;
           const [dd, tt] = k.split('|');
-          head = `<tr class="slot-h ${cls}"><td colspan="6"><span class="slot-t">${tt === 'none' ? 'No report time' : tt}</span><span class="slot-m">${dd === '-' ? 'Test' : 'Day ' + dd} · ${g.length} teams · <b>${arrived} arrived</b>${out ? ` · ${out} out` : ''}</span></td></tr>`;
+          head = `<tr class="slot-h ${cls}"><td colspan="7"><span class="slot-t">${tt === 'none' ? 'No report time' : tt}</span><span class="slot-m">${dd === '-' ? 'Test' : 'Day ' + dd} · ${g.length} teams · <b>${arrived} arrived</b>${out ? ` · ${out} out` : ''}</span></td></tr>`;
         }
         const s = deskState(v, t, cfg);
         const [lbl, col] = STATE[s];
         const overdue = s === 'late' ? Math.round((t - new Date(v.team.report_at).getTime()) / MIN) : 0;
         return head + `<tr class="slot-r ${cls} ${s === 'late' ? 'late-row' : ''}">
           <td class="mono dt-q">${v.team.queue_no ? '#' + v.team.queue_no : ''}</td>
-          <td class="dt-name"><b class="display" style="font-size:17px">${esc(v.team.name)}</b><span class="mem">${memberCount(v.team) || 'no'} member${memberCount(v.team) === 1 ? '' : 's'}</span><div class="muted" style="font-size:12px">${esc(v.team.members)}</div></td>
+          <td class="dt-name"><b class="display" style="font-size:17px">${esc(v.team.name)}</b><div class="muted" style="font-size:12px">${esc(v.team.members)}</div></td>
+          <td class="dt-mem num mono mbrs">${memberCount(v.team) || 0}<span class="m-only muted"> members</span></td>
           <td class="mono dt-rep"><span class="m-only muted">Report </span>${v.team.report_at ? hhmm(new Date(v.team.report_at).getTime()) : '—'}${overdue ? `<div class="red mono" style="font-size:11px">${overdue} min overdue</div>` : ''}</td>
           <td class="dt-arr"><label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" data-arr="${v.team.id}" ${v.team.arrived_at ? 'checked' : ''} ${v.team.called_at || v.raceStart ? 'disabled' : ''} style="width:28px;height:28px">
             <span class="mono muted" style="font-size:11px"><span class="m-only">${v.team.arrived_at ? '' : 'Arrived?'}</span>${v.team.arrived_at ? hhmm(new Date(v.team.arrived_at).getTime()) : ''}</span></label>${v.team.arrived_at ? lateTag(v.team) : ''}</td>
@@ -105,7 +106,7 @@ function render() {
           <td class="num dt-act" style="white-space:nowrap">
             ${['expected', 'late', 'warming', 'ready', 'released'].includes(s) ? `<button class="sm ghost" data-ns="${v.team.id}">No-show</button>` : ''}
             ${s === 'noshow' ? `<button class="sm ghost" data-uns="${v.team.id}">Undo no-show</button>` : ''}</td></tr>`;
-      }).join('') || '<tr><td colspan="6" class="empty">No teams here.</td></tr>';
+      }).join('') || '<tr><td colspan="7" class="empty">No teams here.</td></tr>';
       })()}</tbody></table></div>
     <p class="muted mono" style="font-size:12px">Slot = running order (Queue #). Report = planned time; Arrived = actual check-in time from the server clock, with how early or late. Tick a team when it reaches the desk. It turns Ready after ${cfg.warmup_min} min. Race control then sends Ready teams to their start lane.</p>`;
   $$('[data-day]').forEach((b) => b.addEventListener('click', () => { day = b.dataset.day; localStorage.setItem('gyrox.desk.day', day); render(); }));
