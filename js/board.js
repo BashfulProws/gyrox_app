@@ -113,8 +113,26 @@ const where = (v) => (v.openPause ? '<span class="amber">Paused</span>' : v.curr
 // Before the go-live time (event_config.go_live_at) the header badge says WAITING; the rest of the board shows as normal.
 const goLiveMs = () => { const v = store?.go_live_at || store?.event_config?.get(1)?.cfg?.go_live_at; const t = v ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : 0; };
 const isWaiting = () => goLiveMs() > now();
+// Spotlight: the admin can put chosen teams' results full-screen for a set time (board_state.spotlight = { ids, until }).
+// It removes itself when the time is up, so the screen goes back to whatever it was showing.
+let spotKey = '';
+function renderSpot() {
+  const sp = store?.board_state?.get(1)?.state?.spotlight;
+  const on = sp && Array.isArray(sp.ids) && sp.ids.length && now() < Number(sp.until);
+  let el = $('#spot');
+  if (!on) { el?.remove(); spotKey = ''; return; }
+  const { finished } = rankViews(store.views());
+  const key = sp.ids.join(',') + '|' + sp.until + '|' + finished.map((v) => v.team.id + v.totalMs).join();
+  if (key === spotKey && el) return;
+  spotKey = key;
+  const rows = finished.map((v, i) => ({ v, rank: i + 1 })).filter((x) => sp.ids.includes(x.v.team.id));
+  if (!el) { el = document.createElement('div'); el.id = 'spot'; document.body.append(el); }
+  el.innerHTML = `<div class="sp-in">${rows.map(({ v, rank }) => `<div class="sp-card"><div class="sp-rank">${rank}</div><div class="sp-name">${esc(v.team.name)}</div><div class="sp-mem">${esc(memberNames(v.team).join(", "))}</div><div class="sp-time">${fmt(v.totalMs)}</div>${v.penaltyCount ? `<div class="sp-pen">incl. ${v.penaltyCount} penalt${v.penaltyCount === 1 ? 'y' : 'ies'} · +${v.penaltySec}s</div>` : ''}</div>`).join('')}</div>`;
+}
+
 function draw() {
   if (!store) return;
+  renderSpot();
   const { finished, onCourse, dq, waiting } = rankViews(store.views());
   const small = matchMedia('(max-width: 820px), (orientation: portrait)').matches;
   detectFinishes(finished);
@@ -179,6 +197,8 @@ function draw() {
 }
 
 function tickTimes() {
+  if (spotKey) renderSpot();   // lets an expired spotlight disappear on time
+
   if (!store) return;
   const t = now();
   // Beta: no running clock until admin turns on Live mode (Projector tab).
