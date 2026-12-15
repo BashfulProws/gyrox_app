@@ -138,7 +138,7 @@ function consoleHtml(views, all, t, cfg, st, seg) {
   const locked = (L) => {
     const racing = views.filter((v) => v.raceStart && !v.dq && v.status !== 'finished' && laneOf(v) === L);
     const sent = views.filter((v) => st(v) === 'released' && v.team.lane === L);
-    return racing.map((v) => `<div class="qlock"><div class="qsp"><b>${esc(v.team.name)}</b> on course${v.current ? ' · ' + esc(v.current.post) : ''}</div><span class="chip">🔒 started</span></div>`).join('')
+    return racing.map((v) => `<div class="qlock"><div class="qsp"><b>${esc(v.team.name)}</b> on course${v.current ? ' · ' + esc(v.current.post) : ''}</div><button class="sm ghost" data-endrun="${v.team.id}">End run…</button><span class="chip">🔒 started</span></div>`).join('')
       + sent.map((v) => `<div class="qlock"><div class="qsp"><b>${esc(v.team.name)}</b> sent to ${L}1, not started</div><button class="sm" data-qtake="${v.team.id}">Take back</button></div>`).join('');
   };
   const held = views.filter((v) => st(v) === 'held');
@@ -253,8 +253,44 @@ function qcBindOnce() {
 // ---------------------------------------------------------------------------
 // The tab
 // ---------------------------------------------------------------------------
+// End run: finish a racing team now (or N minutes ago) from anywhere on the admin page. The open station is stopped at that
+// time and any stations the team did not reach get a zero-length entry, so the team shows as finished. Penalties still count.
+let endRunBound = false;
+function endRunBind() {
+  if (endRunBound) return; endRunBound = true;
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest?.('[data-endrun]'); if (!b) return;
+    e.stopPropagation();
+    const store = ctx.store, t = now();
+    const v = store.views(t).find((x) => x.team.id === b.dataset.endrun);
+    if (!v || !v.raceStart || v.finish) return toast('This team is not racing', true);
+    const cur = v.current, segs = [...v.segs].sort((a, c) => a.seq - c.seq), last = segs[segs.length - 1];
+    const r = await prompt2({ title: `End the run for ${v.team.name}`, fields: [{ name: 'ago', label: `Finished how many minutes ago? (0 = just now)${last.seq < 8 ? '. Stations after ' + last.post + ' get no time.' : ''}`, value: '0' }], submit: 'End run' });
+    if (!r) return;
+    const end = t - Math.max(0, Number(r.ago) || 0) * MIN;
+    const floor = Math.max(...segs.map((x) => ts(x.ended_at) || ts(x.started_at)));
+    if (end <= floor) return toast('That is before the last station started or stopped', true);
+    const { data: ses } = await sb.auth.getSession();
+    const uid = ses?.session?.user?.id;
+    if (v.openPause) await sb.from('pauses').update({ resumed_at: iso(Math.max(end, ts(v.openPause.paused_at))), resumed_by: uid }).eq('id', v.openPause.id).is('resumed_at', null);
+    if (cur) {
+      const { error } = await sb.from('segments').update({ ended_at: iso(end), ended_by: uid }).eq('id', cur.id).is('ended_at', null);
+      if (error) return toast(errMsg(error), true);
+    }
+    const L = segs[0].post[0], rows = [];
+    for (let n = last.seq + 1; n <= 8; n++) rows.push({ team_id: v.team.id, seq: n, post: n % 2 ? `${L}${(n + 1) / 2}` : `${L}R${n / 2}`, started_at: iso(end), ended_at: iso(end), started_by: uid, ended_by: uid });
+    if (rows.length) {
+      const { error } = await sb.from('segments').insert(rows);
+      if (error) return toast(`Stopped ${last.post}, but could not finish the team: ${errMsg(error)}`, true);
+    }
+    toast(`${v.team.name} finished`);
+    await store.loadAll().catch(() => {}); ctx.render?.();
+  }, true);
+}
+
 export function renderRace(pane, c, mode = 'live') {
   ctx = { ...ctx, ...c };
+  endRunBind();
   if (qcDrag && mode === 'live') { qcDirty = true; return; }   // never rebuild the page under a drag
   const { store } = ctx;
   const t = now();
@@ -344,7 +380,7 @@ export function renderRace(pane, c, mode = 'live') {
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
         ${['warming', 'ready', 'held', 'released'].includes(s) ? `<button class="sm" data-act="${v.team.id}">Actions…</button>` : ''}
         ${['racing', 'finished'].includes(s) ? `<button class="sm ghost" data-trim="${v.team.id}">Adjust time…</button>` : ''}
-        ${s === 'racing' && v.current ? `<button class="sm ghost" data-endrun="${v.team.id}">End run…</button>` : ''}
+        ${s === 'racing' ? `<button class="sm ghost" data-endrun="${v.team.id}">End run…</button>` : ''}
         ${s === 'racing' ? (v.openPause ? `<button class="sm" data-resume="${v.team.id}">Resume timer</button>` : `<button class="sm ghost" data-pausetimer="${v.team.id}">Pause timer</button>`) : ''}
         ${['expected', 'late'].includes(s) ? `<button class="sm ghost" data-act="${v.team.id}">Actions…</button>` : ''}</td>
       <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
@@ -430,25 +466,6 @@ export function renderRace(pane, c, mode = 'live') {
       if (error) return toast(errMsg(error), true);
       toast(`Took ${n} s off`);
     }
-    await ctx.store.loadAll().catch(() => {});
-  }));
-  // End run: the team is done but the last station was never stopped. Stops the open station (and any open pause) at the time the admin gives.
-  $$('[data-endrun]', pane).forEach((b) => b.addEventListener('click', async (e) => {
-    e.stopPropagation();
-    const v = store_.views().find((x) => x.team.id === b.dataset.endrun);
-    const cur = v?.current; if (!cur) return toast('This team is not on a station', true);
-    if (cur.seq !== 8) return toast(`${v.team.name} is on station ${cur.seq} of 8 (${cur.post}). End run only works on the last station; use DNF for a team that did not finish.`, true);
-    const r = await prompt2({ title: `End the run for ${v.team.name}`, fields: [{ name: 'ago', label: 'Finished how many minutes ago? (0 = just now)', value: '0' }], submit: 'End run' });
-    if (!r) return;
-    const ago = Math.max(0, Number(r.ago) || 0);
-    const end = now() - ago * MIN;
-    if (end <= ts(cur.started_at)) return toast('That is before the station started', true);
-    const { data: ses } = await sb.auth.getSession();
-    const uid = ses?.session?.user?.id;
-    if (v.openPause) await sb.from('pauses').update({ resumed_at: iso(Math.max(end, ts(v.openPause.paused_at))), resumed_by: uid }).eq('id', v.openPause.id).is('resumed_at', null);
-    const { error } = await sb.from('segments').update({ ended_at: iso(end), ended_by: uid }).eq('id', cur.id).is('ended_at', null);
-    if (error) return toast(errMsg(error), true);
-    toast(`${v.team.name} finished`);
     await ctx.store.loadAll().catch(() => {});
   }));
   $$('[data-pausetimer]', pane).forEach((b) => b.addEventListener('click', async (e) => {
