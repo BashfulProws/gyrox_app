@@ -117,18 +117,20 @@ async function loop() {
 const sizeOf = (v) => { const n = String(v.team.members || '').split(/,|\n|&|;|\band\b/i).map((x) => x.trim()).filter(Boolean).length; return v.team.size || (n === 2 || n === 3 ? n : null); };
 const rankSort = (a, b) => (a.team.release_rank ?? 1e9) - (b.team.release_rank ?? 1e9) || ((sizeOf(b) === 3) - (sizeOf(a) === 3));
 const memList = (v) => esc(String(v.team.members || '').split(/,|\n|;/).map((x) => x.trim()).filter(Boolean).join(', ') || 'no members listed');
-function qcRow(v, col, i, free, tt) {
+function qcRow(v, col, i, free, tt, cfg, firstId) {
   const size = sizeOf(v);
-  const first = i === 0;
+  const warm = v.team.arrived_at && !v.team.ready_at && tt - ts(v.team.arrived_at) < cfg.warmup_min * MIN && !v.team.called_at && !v.team.hold;
+  const first = !warm && v.team.id === firstId;
   const mism = col !== 'wait' && size && size !== (col === 'A' ? 3 : 2) ? `<span class="chip amber">team of ${size} in ${col}</span>` : '';
   let tag = '';
-  if (first) tag = col === 'wait' ? '' : (free[col] ? `<span class="chip cc">next → ${col}1</span>` : '<span class="chip amber">waiting for a safe start</span>');
+  if (warm) tag = `<span class="chip amber">Warming up · ${Math.max(1, Math.ceil((ts(v.team.arrived_at) + cfg.warmup_min * MIN - tt) / MIN))} min left</span>`;
+  else if (first) tag = col === 'wait' ? '' : (free[col] ? `<span class="chip cc">next → ${col}1</span>` : '<span class="chip amber">waiting for a safe start</span>');
   return `<div class="qteam ${first ? 'first' : ''}" data-id="${v.team.id}"><span class="qrank">${i + 1}</span>
     <div class="qsp"><b>${esc(v.team.name)}</b><small>${memList(v)}${v.team.report_at ? ' · reports ' + hhmm(ts(v.team.report_at)) : ''}</small></div>${mism}${tag}
-    <div class="qacts"><button class="sm hold" data-qhold="${v.team.id}">Hold</button><button class="sm qsend ${first && (col === 'wait' || free[col]) ? '' : 'no'}" data-qsend="${v.team.id}">Send now</button></div></div>`;
+    <div class="qacts"><button class="sm hold" data-qhold="${v.team.id}">Hold</button><button class="sm qsend ${first && (col === 'wait' || free[col]) ? '' : 'no'}" ${warm ? 'data-warm="1" ' : ''}data-qsend="${v.team.id}">Send now</button></div></div>`;
 }
 function consoleHtml(views, all, t, cfg, st, seg) {
-  const ready = views.filter((v) => st(v) === 'ready');
+  const ready = views.filter((v) => ['ready', 'warming'].includes(st(v)));   // warming teams are listed (and can be ordered) but never auto-released
   const free = { A: canRelease(all, 'A', t, cfg, seg), B: canRelease(all, 'B', t, cfg, seg) };
   const fr = { A: free.A.ok, B: free.B.ok };
   const wait = ready.filter((v) => !v.team.lane_pin).sort(rankSort);
@@ -140,12 +142,12 @@ function consoleHtml(views, all, t, cfg, st, seg) {
       + sent.map((v) => `<div class="qlock"><div class="qsp"><b>${esc(v.team.name)}</b> sent to ${L}1, not started</div><button class="sm" data-qtake="${v.team.id}">Take back</button></div>`).join('');
   };
   const held = views.filter((v) => st(v) === 'held');
-  const arriving = views.filter((v) => ['expected', 'late', 'warming'].includes(st(v))).length;
+  const arriving = views.filter((v) => ['expected', 'late'].includes(st(v))).length;
   const lanehint = (L) => (fr[L] ? `Lane ${L} is clear: the top team can go now.` : esc(free[L].reason ? `${free[L].reason}.` : 'Not clear yet.'));
   const status = !driver ? '<span class="chip red">Auto-release OFF on this screen</span>' : ctx.store.connected ? '<span class="chip lime">Auto-release running on this screen</span>' : '<span class="chip amber">Reconnecting… auto-release paused</span>';
-  const col = (c, title, sub, list, hint, lockedHtml) => `<div class="qcol" data-c="${c}"><h3>${title} ${sub}</h3><div class="qhint">${hint}</div>${lockedHtml || ''}<div class="qlist" data-qlist="${c}">${list.map((v, i) => qcRow(v, c, i, fr, t)).join('') || '<div class="qempty">Drop a team here</div>'}</div></div>`;
+  const col = (c, title, sub, list, hint, lockedHtml) => `<div class="qcol" data-c="${c}"><h3>${title} ${sub}</h3><div class="qhint">${hint}</div>${lockedHtml || ''}<div class="qlist" data-qlist="${c}">${list.map((v, i) => qcRow(v, c, i, fr, t, cfg, (list.find((x) => st(x) === 'ready') || {team: {}}).team.id)).join('') || '<div class="qempty">Drop a team here</div>'}</div></div>`;
   return `<div class="panel qc"><div class="row between"><h2 class="display">Queue console</h2>${status}</div>
-    <div class="mono muted" style="font-size:12px;margin:4px 0 10px">Press and drag a team (on a phone, press and hold first) to reorder it or move it to another lane. ${arriving ? arriving + ' more still arriving or warming up. ' : ''}Teams already started cannot be moved.</div>
+    <div class="mono muted" style="font-size:12px;margin:4px 0 10px">Press and drag a team (on a phone, press and hold first) to reorder it or move it to another lane. ${arriving ? arriving + ' more still to arrive. ' : ''}Teams still warming up are listed too but are never sent until ready. Teams already started cannot be moved.</div>
     <div class="qgrid">
       ${col('wait', 'Waiting queue', `<span class="chip">${wait.length}</span>`, wait, 'No lane chosen: the top team takes the first safe lane, its own size first.', '')}
       ${col('A', 'Lane A', '<span class="chip">suits 3</span>', lq.A, lanehint('A'), locked('A'))}
@@ -216,6 +218,7 @@ function qcBindOnce() {
     const b = e.target.closest?.('.qc button'); if (!b) return;
     const store = ctx.store, t = now(), cfg = cfgOf(store), all = store.views(t), seg = calibrate(all);
     const byId = (id) => all.find((v) => v.team.id === id);
+    const st0 = (v) => deskState(v, t, cfg);
     if (b.dataset.qhold) { const v = byId(b.dataset.qhold); return upd('teams', { hold: true, lane_pin: null, release_rank: null }, { id: b.dataset.qhold, called_at: null }, `${v?.team.name || 'Team'} on hold`); }
     if (b.dataset.qunhold) return upd('teams', { hold: false }, { id: b.dataset.qunhold }, 'Back in the queue');
     if (b.dataset.qtake) return upd('teams', { called_at: null, lane: null }, { id: b.dataset.qtake }, 'Taken back');
@@ -224,6 +227,7 @@ function qcBindOnce() {
       const L = v.team.lane_pin || ((c) => c.lane)(chooseLane(all, t, cfg, seg));
       const own = preferredLane(sizeOf(v));
       const lane = v.team.lane_pin || (own && canRelease(all, own, t, cfg, seg).ok ? own : L);
+      if (st0(v) === 'warming' && !confirm(`${v.team.name} is still warming up. Send anyway?`)) return;
       const ok = canRelease(all, lane, t, cfg, seg);
       if (!ok.ok && !confirm(`${ok.reason || 'Lane ' + lane + ' is not clear yet'}. Send ${v.team.name} to ${lane}1 anyway?`)) return;
       release(v, lane);
