@@ -165,7 +165,7 @@ export function renderRace(pane, c, mode = 'live') {
     const lane = laneOf(v);
     return `<tr class="click" data-row="${v.team.id}" data-open="${v.team.id}">
       <td class="mono">${v.team.queue_no ?? ''}</td>
-      <td><b>${esc(v.team.name)}</b><div class="muted" style="font-size:11px">${esc(v.team.members)}</div></td>
+      <td><b>${esc(v.team.name)}</b><div class="muted" style="font-size:11px">${esc(v.team.members) || 'No members yet'} <button class="sm ghost" data-members="${v.team.id}" style="padding:1px 8px;font-size:11px">Edit members</button></div></td>
       <td>${v.team.day ?? 'Test'}</td>
       <td class="mono">${v.team.report_at ? hhmm(ts(v.team.report_at)) : '—'}</td>
       <td class="mono">${v.team.arrived_at ? `<span class="lime">✓</span> <span class="muted" style="font-size:11px">${hhmm(ts(v.team.arrived_at))}</span> ${lateTag(v.team)}` : '<span class="muted">—</span>'}</td>
@@ -220,6 +220,17 @@ export function renderRace(pane, c, mode = 'live') {
   bindDayBar(pane, () => ctx.render());
   $$('[data-tstate]', pane).forEach((b) => b.addEventListener('click', () => { tState = b.dataset.tstate; ctx.render(); }));
   $('#tq', pane)?.addEventListener('input', (e) => { tQuery = e.target.value; clearTimeout(renderRace.t); renderRace.t = setTimeout(() => { ctx.render(); const f = $('#tq'); f?.focus(); f?.setSelectionRange(99, 99); }, 250); });
+  $$('[data-members]', pane).forEach((b) => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const tm = store_.teams.get(b.dataset.members); if (!tm) return;
+    const r = await prompt2({ title: `Members of ${tm.name}`, fields: [{ name: 'members', label: 'Names, separated by commas (team size follows the count unless you set it in the team editor)', value: tm.members || '', required: false }], submit: 'Save members' });
+    if (!r) return;
+    const names = String(r.members).split(/,|\n|;/).map((x) => x.trim()).filter(Boolean).join(', ');
+    const { error } = await sb.from('teams').update({ members: names }).eq('id', tm.id);
+    if (error) return toast(errMsg(error), true);
+    toast('Members saved');
+    await ctx.store.loadAll().catch(() => {});
+  }));
   $$('[data-open]', pane).forEach((r) => r.addEventListener('click', () => ctx.openTeam(r.dataset.open)));
   $$('[data-rel]', pane).forEach((b) => b.addEventListener('click', () => release(store_.views().find((v) => v.team.id === b.dataset.rel), b.dataset.lane)));
   $$('[data-relforce]', pane).forEach((b) => b.addEventListener('click', async () => {
