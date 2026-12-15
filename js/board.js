@@ -57,7 +57,7 @@ async function boot() {
   }
   draw();
   startReel();
-  setInterval(() => { tickTimes(); if (store && !isWaiting() && $('#lb .wait')) { $('#lb').innerHTML = ''; draw(); } }, 100);
+  setInterval(tickTimes, 100);
   setInterval(() => { pageIdx++; draw(); }, 10000);   // Leaderboard and Still racing take turns; long lists page
 }
 
@@ -110,19 +110,11 @@ const memberNames = (tm) => String(tm.members || '').split(/,|\n|&|;|\band\b/i).
 const membersLine = (tm) => { const n = memberNames(tm); return n.length ? `<div class="lb-mem">${n.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''; };
 const where = (v) => (v.openPause ? '<span class="amber">Paused</span>' : v.current ? `${esc(SEQS[v.current.seq - 1].name)} · ${v.current.post}` : `Heading to ${segLabel(v.nextSeq)}`);
 
-// Before the go-live time (event_config.go_live_at) the board shows a waiting card instead of old results.
+// Before the go-live time (event_config.go_live_at) the header badge says WAITING; the rest of the board shows as normal.
 const goLiveMs = () => { const v = store?.go_live_at || store?.event_config?.get(1)?.cfg?.go_live_at; const t = v ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : 0; };
 const isWaiting = () => goLiveMs() > now();
-function drawWaiting() {
-  $('#lbtitle').textContent = 'Day 2'; $('#lbcount').innerHTML = '';
-  const at = new Date(goLiveMs()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (!$('#lb .wait')) $('#lb').innerHTML = `<div class="wait"><div class="wait-k">Waiting for Day 2</div><div class="wait-v">The race goes live at <b>${at}</b></div><div class="wait-s">Teams report from 6:15 PM</div></div>`;
-  $('#side').innerHTML = ''; const f = $('#foot'); if (f) f.innerHTML = '';
-}
-
 function draw() {
   if (!store) return;
-  if (isWaiting()) { drawWaiting(); return; }
   const { finished, onCourse, dq, waiting } = rankViews(store.views());
   const small = matchMedia('(max-width: 820px), (orientation: portrait)').matches;
   detectFinishes(finished);
@@ -194,7 +186,7 @@ function tickTimes() {
   const live = !!readBs().live && !waiting;
   const ck = waiting ? 'WAITING' : live ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'BETA · TEST';
   if ($('#clock').textContent !== ck) { $('#clock').textContent = ck; $('#clock').classList.toggle('beta', !live); }
-  const lt = live ? 'Live' : waiting ? 'Day 2' : 'GYROX 26';
+  const lt = live ? 'Live' : 'GYROX 26';
   if ($('#btlive').textContent !== lt) $('#btlive').textContent = lt;
   $$('[data-tid]').forEach((el) => {
     const tm = store.teams.get(el.dataset.tid);
