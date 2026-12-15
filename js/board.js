@@ -49,7 +49,7 @@ async function boot() {
     store = publicStore();
     const ok = await store.loadAll().then(() => true, (e) => { console.error("board load", e); return false; });
     if (!ok) { app.innerHTML = '<main class="narrow"><div class="panel"><h2 class="display">Leaderboard opens soon</h2><p class="muted mono">Check back in a bit.</p></div></main>'; document.body.classList.remove('board'); return; }
-    setInterval(() => store.loadAll().catch(() => {}), 4000);
+    setInterval(() => store.loadAll().catch(() => {}), 6000 + Math.floor(Math.random() * 2000));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) store.loadAll().catch(() => {}); });
   } else {
     store = createStore({ onChange: () => { draw(); applyBoard(); }, withProfiles: false, extra: ['board_state', 'event_config'] });
