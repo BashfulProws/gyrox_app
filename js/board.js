@@ -297,7 +297,7 @@ function initMedia() {
         onReady: () => { ytReady = true; applyBoard(); },
         onStateChange: (e) => {
           ytState = e.data;
-          if (e.data === 1) { errRun = 0; setStatus('playing'); }
+          if (e.data === 1) { errRun = 0; setStatus('playing'); applyShuffle(); }
           if (e.data === 0) trackEnded();
           reportNow();
         },
@@ -355,6 +355,7 @@ function applyBoard() {
   const key = `${idx}|${list[idx].url}|${bs.play_req || 0}`;
   if (key !== ytKey) loadItem(idx);
   if (gesture && !bs.muted) { yt.unMute(); yt.setVolume(Number(bs.volume) || 80); } else yt.mute();
+  if (ytState === 1) applyShuffle();
   if (bs.playing && ytState !== 1 && ytState !== 3) yt.playVideo();
   if (!bs.playing && ytState === 1) { yt.pauseVideo(); setStatus('paused'); }
   // Admin pressed "Next song": skip within a YouTube playlist, else move to the next item.
@@ -363,6 +364,13 @@ function applyBoard() {
   else if (sk !== lastSkip) { lastSkip = sk; skipSong(); }
 }
 let lastSkip = null;
+// Shuffle: inside a YouTube playlist the player shuffles itself; across several links in our list a random link is picked.
+let shufKey = '';
+function applyShuffle() {
+  const k = `${ytKey}|${bs.shuffle ? 1 : 0}`;
+  if (k === shufKey) return;
+  try { if ((yt.getPlaylist?.() || []).length > 1) { yt.setShuffle(!!bs.shuffle); shufKey = k; } else shufKey = k; } catch { /* ignore */ }
+}
 
 // Checks every 2 s what YouTube is really doing, so the admin never sees "playing" when it is not.
 function watchdog() {
@@ -403,7 +411,9 @@ function onYtError(code) {
 function nextItem() {
   const list = bs.playlist || [];
   if (list.length < 2) return; // nothing else to try: status stays visible for the admin
-  sb.rpc('board_set_idx', { p_idx: (bs.idx + 1) % list.length }).then(() => store.loadAll(), () => {});
+  let next = (bs.idx + 1) % list.length;
+  if (bs.shuffle && list.length > 2) { do { next = Math.floor(Math.random() * list.length); } while (next === bs.idx % list.length); }
+  sb.rpc('board_set_idx', { p_idx: next }).then(() => store.loadAll(), () => {});
 }
 
 function skipSong() {

@@ -58,6 +58,7 @@ export function renderProjector(pane, { store }) {
         <button data-prev>⏮ Previous link</button>
         <button class="primary" data-play>${bs.playing ? '⏸ Pause music' : '▶ Play music'}</button>
         <button data-skip class="primary">Next song ⏭</button>
+        <button data-shuffle class="${bs.shuffle ? 'primary' : ''}" title="Play the playlist in random order">${bs.shuffle ? '🔀 Shuffle on' : '🔀 Shuffle off'}</button>
         <button data-next title="Next link in the list below">Next link</button>
         <button data-live class="${bs.live ? 'primary' : ''}">${bs.live ? '● Live mode on' : '○ Beta (no clock)'}</button>
         <button data-mute>${bs.muted ? '🔇 Unmute' : '🔊 Mute'}</button>
@@ -89,6 +90,7 @@ export function renderProjector(pane, { store }) {
 
   $$('[data-mode]', pane).forEach((b) => b.addEventListener('click', () => save({ mode: b.dataset.mode })));
   $('[data-play]', pane).addEventListener('click', () => save({ playing: !bs.playing }));
+  $('[data-shuffle]', pane).addEventListener('click', () => save({ shuffle: !bs.shuffle }, bs.shuffle ? 'Shuffle off' : 'Shuffle on'));
   $('[data-mute]', pane).addEventListener('click', () => save({ muted: !bs.muted }));
   $('[data-skip]', pane).addEventListener('click', () => { if (!list.length) return toast('Add a playlist link first', true); const latest = store.board_state?.get(1)?.state || {}; save({ skip: (Number(latest.skip) || 0) + 1, playing: true }, 'Skipping to the next song'); });
   $('[data-next]', pane).addEventListener('click', () => list.length && save({ idx: (cur + 1) % list.length, playing: true }));
