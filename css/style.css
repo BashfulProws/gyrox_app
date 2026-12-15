@@ -415,14 +415,15 @@ body.calm .v1-code { font-stretch: 100%; }
 .v1-pick-box > b { font-size: 20px; }
 .v1-pick-box button { min-height: 60px; font-size: 20px; }
 
-/* ---- Desk: report waves (6:15 PM / 7:30 PM) shown as coloured groups ---- */
-.desk-t { --wc: var(--lime); }
-.desk-t .slot-h td { padding: 14px 12px 8px; background: transparent; border-bottom: .2em solid var(--wc); }
-.desk-t .slot-h .slot-t { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 26px; color: var(--wc); margin-right: 14px; }
-.desk-t .slot-h .slot-m { font-family: var(--mono); font-size: 13px; color: var(--muted); }
-.desk-t .slot-h .slot-m b { color: var(--text); }
-.desk-t .slot-r td:first-child { box-shadow: inset 5px 0 0 var(--wc); }
-.desk-t .w0 { --wc: var(--lime); } .desk-t .w1 { --wc: #3fd0ff; } .desk-t .w2 { --wc: #ffb020; }
+/* ---- Desk: report waves (6:15 PM lime, 7:30 PM green) shown as coloured groups on the desk and Admin Teams ---- */
+.wave-t { --wc: var(--lime); }
+.wave-t .slot-h td { padding: 14px 12px 8px; background: transparent; border-bottom: .2em solid var(--wc); }
+.wave-t .slot-h .slot-t { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 26px; color: var(--wc); margin-right: 14px; }
+.wave-t .slot-h .slot-m { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.wave-t .slot-h .slot-m b { color: var(--text); }
+.wave-t .slot-r td:first-child { box-shadow: inset 5px 0 0 var(--wc); }
+.wave-t .w0 { --wc: var(--lime); } .wave-t .w1 { --wc: #26e08a; } .wave-t .w2 { --wc: #ffb020; }
+.wave-t .mem { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 1px 7px; margin-left: 6px; white-space: nowrap; font-weight: 400; }
 @media (max-width: 720px) {
   .desk-t .slot-h td { display: block; padding: 16px 0 8px; grid-column: 1 / -1; }
   .desk-t .slot-h { display: block; border-bottom: 0; }
