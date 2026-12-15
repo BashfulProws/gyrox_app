@@ -86,6 +86,7 @@ async function loop() {
   const t = now();
   const d = todayDay(cfg, t);
   if (!d) return;
+  if (cfg.go_live_at && Date.parse(cfg.go_live_at) > t) return;   // nothing auto-starts before the go-live time
   const views = dayViews(store, d, t);
   // Auto-release
   if (cfg.auto_release) {

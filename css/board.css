@@ -227,3 +227,9 @@ body.board { overflow: hidden; height: 100vh; font-size: 1.4vw; }
 .b-vid video { mix-blend-mode: screen; }   /* the GYROX loop's black drops out, so the lime reel shows through */
 .sd-card { border: 0; border-top: .25vh solid var(--lime); background: rgba(8,10,5,.52); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .sd-card.lead { background: linear-gradient(90deg, rgba(220,255,30,.14), rgba(8,10,5,.52) 70%); }
+
+/* ---- Waiting for the event ---- */
+.wait { padding: 8vh 3vw; border-left: .35vw solid var(--lime); background: rgba(8,10,5,.52); }
+.wait-k { font-family: var(--display); font-style: italic; font-weight: 900; font-stretch: 125%; font-size: 4.2vw; color: var(--lime); line-height: 1; }
+.wait-v { font-size: 2.2vw; margin-top: 2.5vh; } .wait-v b { font-family: var(--mono); color: var(--lime); }
+.wait-s { font-family: var(--mono); font-size: 1.2vw; color: var(--muted); margin-top: 2vh; }
