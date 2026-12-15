@@ -309,7 +309,7 @@ export function renderRace(pane, c, mode = 'live') {
       const arrived = g.filter((x) => x.team.arrived_at || x.raceStart || x.team.called_at).length;
       const out = g.filter((x) => x.team.no_show || x.dnf).length;
       const [dd, tt] = wk.split('|');
-      whead = `<tr class="slot-h ${wc}"><td colspan="11"><span class="slot-t">${tt === 'none' ? 'No report time' : tt}</span><span class="slot-m">${dd === '-' ? 'Test' : 'Day ' + dd} · ${g.length} teams · <b>${arrived} arrived</b>${out ? ` · ${out} out` : ''}</span></td></tr>`;
+      whead = `<tr class="slot-h ${wc}"><td colspan="10"><span class="slot-t">${tt === 'none' ? 'No report time' : tt}</span><span class="slot-m">${dd === '-' ? 'Test' : 'Day ' + dd} · ${g.length} teams · <b>${arrived} arrived</b>${out ? ` · ${out} out` : ''}</span></td></tr>`;
     }
     const s = st(v);
     const [lbl, col] = STATE[s];
@@ -318,7 +318,6 @@ export function renderRace(pane, c, mode = 'live') {
       <td class="mono">${v.team.queue_no ?? ''}</td>
       <td><b>${esc(v.team.name)}</b><div class="muted" style="font-size:11px">${esc(v.team.members) || 'No members yet'} <button class="sm ghost" data-members="${v.team.id}" style="padding:1px 8px;font-size:11px">Edit members</button></div></td>
       <td class="num mono mbrs">${memberCount(v.team) || '<span class="muted">0</span>'}</td>
-      <td>${v.team.day ?? 'Test'}</td>
       <td class="mono">${v.team.report_at ? hhmm(ts(v.team.report_at)) : '—'}</td>
       <td class="mono">${v.team.arrived_at ? `<span class="lime">✓</span> <span class="muted" style="font-size:11px">${hhmm(ts(v.team.arrived_at))}</span> ${lateTag(v.team)}` : '<span class="muted">—</span>'}</td>
       <td><span class="chip ${col}">${lbl}${lane && ['released', 'racing'].includes(s) ? ' · ' + lane : ''}</span>${v.openPause ? ' <span class="chip amber">Paused</span>' : ''}
@@ -356,8 +355,8 @@ export function renderRace(pane, c, mode = 'live') {
       <div class="seg-ctl" style="max-width:100%;overflow-x:auto">${FILTERS.map(([k, l]) => `<button data-tstate="${k}" class="${tState === k ? 'active' : ''}">${l} ${fcount(k)}</button>`).join('')}</div>
     </div>
     <div class="panel plain scroll-x"><table class="wave-t">
-      <thead><tr><th>Q#</th><th>Team</th><th class="num">Mbrs</th><th>Day</th><th>Report</th><th>Arrived</th><th>Where</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th>${rcDay === '—' ? '<th>Set day</th>' : ''}</tr></thead>
-      <tbody>${rows || `<tr><td colspan="11" class="empty">No teams match.</td></tr>`}</tbody></table>
+      <thead><tr><th>Q#</th><th>Team</th><th class="num">Mbrs</th><th>Report</th><th>Arrived</th><th>Where</th><th class="num">Race</th><th class="num">Pen.</th><th class="num">Total</th>${rcDay === '—' ? '<th>Set day</th>' : ''}</tr></thead>
+      <tbody>${rows || `<tr><td colspan="10" class="empty">No teams match.</td></tr>`}</tbody></table>
       <p class="muted mono" style="font-size:12px">Tap a team to see and fix every time, pause and penalty, or to disqualify. Arrivals are ticked on the <a href="volunteer.html#desk" target="_blank">registration desk page ↗</a>.</p></div>`;
 
   const setupHtml = `
