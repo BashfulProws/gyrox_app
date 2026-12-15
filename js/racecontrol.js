@@ -127,7 +127,7 @@ function qcRow(v, col, i, free, tt, cfg, firstId) {
   else if (first) tag = col === 'wait' ? '' : (free[col] ? `<span class="chip cc">next → ${col}1</span>` : '<span class="chip amber">waiting for a safe start</span>');
   return `<div class="qteam ${first ? 'first' : ''}" data-id="${v.team.id}"><span class="qrank">${i + 1}</span>
     <div class="qsp"><b>${esc(v.team.name)}</b><small>${memList(v)}${v.team.report_at ? ' · reports ' + hhmm(ts(v.team.report_at)) : ''}</small></div>${mism}${tag}
-    <div class="qacts"><button class="sm hold" data-qhold="${v.team.id}">Hold</button><button class="sm ghost" data-manual="${v.team.id}">Enter result…</button><button class="sm qsend ${first && (col === 'wait' || free[col]) ? '' : 'no'}" ${warm ? 'data-warm="1" ' : ''}data-qsend="${v.team.id}">Send now</button></div></div>`;
+    <div class="qacts"><button class="sm hold" data-qhold="${v.team.id}">Hold</button><button class="sm ghost" data-finish="${v.team.id}">Finish…</button><button class="sm qsend ${first && (col === 'wait' || free[col]) ? '' : 'no'}" ${warm ? 'data-warm="1" ' : ''}data-qsend="${v.team.id}">Send now</button></div></div>`;
 }
 function consoleHtml(views, all, t, cfg, st, seg) {
   const ready = views.filter((v) => ['ready', 'warming'].includes(st(v)));   // warming teams are listed (and can be ordered) but never auto-released
@@ -138,7 +138,7 @@ function consoleHtml(views, all, t, cfg, st, seg) {
   const locked = (L) => {
     const racing = views.filter((v) => v.raceStart && !v.dq && v.status !== 'finished' && laneOf(v) === L);
     const sent = views.filter((v) => st(v) === 'released' && v.team.lane === L);
-    return racing.map((v) => `<div class="qlock"><div class="qsp"><b>${esc(v.team.name)}</b> on course${v.current ? ' · ' + esc(v.current.post) : ''}</div><button class="sm ghost" data-endrun="${v.team.id}">End run…</button><span class="chip">🔒 started</span></div>`).join('')
+    return racing.map((v) => `<div class="qlock"><div class="qsp"><b>${esc(v.team.name)}</b> on course${v.current ? ' · ' + esc(v.current.post) : ''}</div><button class="sm ghost" data-finish="${v.team.id}">Finish…</button><span class="chip">🔒 started</span></div>`).join('')
       + sent.map((v) => `<div class="qlock"><div class="qsp"><b>${esc(v.team.name)}</b> sent to ${L}1, not started</div><button class="sm" data-qtake="${v.team.id}">Take back</button></div>`).join('');
   };
   const held = views.filter((v) => st(v) === 'held');
@@ -153,7 +153,7 @@ function consoleHtml(views, all, t, cfg, st, seg) {
       ${col('A', 'Lane A', '<span class="chip">suits 3</span>', lq.A, lanehint('A'), locked('A'))}
       ${col('B', 'Lane B', '<span class="chip">suits 2</span>', lq.B, lanehint('B'), locked('B'))}
     </div>
-    ${held.length ? `<div class="qhold mono"><b>On hold</b> ${held.map((v) => `${esc(v.team.name)} <button class="sm" data-qunhold="${v.team.id}">Back in queue</button>`).join(' · ')}</div>` : ''}</div>`;
+    ${held.length ? `<div class="qhold mono"><b>On hold</b> ${held.map((v) => `${esc(v.team.name)} <button class="sm" data-qunhold="${v.team.id}">Back in queue</button> <button class="sm ghost" data-finish="${v.team.id}">Finish…</button>`).join(' · ')}</div>` : ''}</div>`;
 }
 let qcInit = false;
 function qcBindOnce() {
@@ -259,11 +259,11 @@ let endRunBound = false;
 function endRunBind() {
   if (endRunBound) return; endRunBound = true;
   document.addEventListener('click', async (e) => {
-    const b = e.target.closest?.('[data-endrun]'); if (!b) return;
-    e.stopPropagation();
+    const b = e.target.closest?.('[data-finish]'); if (!b) return;
     const store = ctx.store, t = now();
-    const v = store.views(t).find((x) => x.team.id === b.dataset.endrun);
-    if (!v || !v.raceStart || v.finish) return toast('This team is not racing', true);
+    const v = store.views(t).find((x) => x.team.id === b.dataset.finish);
+    if (!v || !v.raceStart || v.finish) return;   // not racing: the Enter result handler takes it
+    e.stopPropagation();
     const cur = v.current, segs = [...v.segs].sort((a, c) => a.seq - c.seq), last = segs[segs.length - 1];
     const r = await prompt2({ title: `End the run for ${v.team.name}`, fields: [{ name: 'ago', label: `Finished how many minutes ago? (0 = just now)${last.seq < 8 ? '. Stations after ' + last.post + ' get no time.' : ''}`, value: '0' }], submit: 'End run' });
     if (!r) return;
@@ -300,11 +300,12 @@ function parseTime(x) {
 function manualBind() {
   if (manualBound) return; manualBound = true;
   document.addEventListener('click', async (e) => {
-    const b = e.target.closest?.('[data-manual]'); if (!b) return;
-    e.stopPropagation();
+    const b = e.target.closest?.('[data-finish]'); if (!b) return;
     const store = ctx.store, t = now();
-    const v = store.views(t).find((x) => x.team.id === b.dataset.manual);
-    if (!v || v.raceStart || v.dq || v.team.no_show) return toast('This team has already started or is out', true);
+    const v = store.views(t).find((x) => x.team.id === b.dataset.finish);
+    if (!v || v.raceStart) return;   // racing: the End run handler takes it
+    e.stopPropagation();
+    if (v.finish || v.dq || v.team.no_show) return toast('This team is already finished or out', true);
     const lane0 = v.team.lane || v.team.lane_pin || preferredLane(sizeOf(v)) || 'A';
     const r = await prompt2({ title: `Enter the result for ${v.team.name}`, fields: [
       { name: 'time', label: 'Final time, like 26:35 (minutes:seconds). Include any penalties.', value: '' },
@@ -358,7 +359,7 @@ export function renderRace(pane, c, mode = 'live') {
 
   const atDesk = views.filter((v) => ['warming', 'ready'].includes(st(v)));
   const nextArr = views.filter((v) => ['expected', 'late'].includes(st(v)))[0];
-  const deskHtml = `<div class="mono" style="font-size:13px;margin-top:10px">At the desk: ${atDesk.length ? atDesk.map((v) => `<b>${esc(v.team.name)}</b> <span class="${st(v) === 'ready' ? 'lime' : 'amber'}">${st(v) === 'ready' ? 'ready' : 'ready ' + hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>`).join(' · ') : '<span class="muted">nobody</span>'}${nextArr ? ` · Next to arrive: <b>${esc(nextArr.team.name)}</b>${nextArr.team.report_at ? ' ' + hhmm(ts(nextArr.team.report_at)) : ''}` : ''} · <a href="volunteer.html#desk" target="_blank">Registration desk ↗</a></div>`;
+  const deskHtml = `<div class="mono" style="font-size:13px;margin-top:10px">At the desk: ${atDesk.length ? atDesk.map((v) => `<b>${esc(v.team.name)}</b> <span class="${st(v) === 'ready' ? 'lime' : 'amber'}">${st(v) === 'ready' ? 'ready' : 'ready ' + hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span> <button class="sm ghost" data-finish="${v.team.id}" style="padding:1px 8px;font-size:11px">Finish…</button>`).join(' · ') : '<span class="muted">nobody</span>'}${nextArr ? ` · Next to arrive: <b>${esc(nextArr.team.name)}</b>${nextArr.team.report_at ? ' ' + hhmm(ts(nextArr.team.report_at)) : ''}` : ''} · <a href="volunteer.html#desk" target="_blank">Registration desk ↗</a></div>`;
   const nextHtml = !concrete ? '' : `
     <div class="panel" style="border-top-color:${nx && ch.ok ? 'var(--lime)' : 'var(--line)'}">
       <div class="row between">
@@ -370,9 +371,10 @@ export function renderRace(pane, c, mode = 'live') {
             ? (ch.ok ? `Lane ${ch.lane} is clear all the way round.` : `${esc(ch.reason || '')}. Safe at about ${hhmm(ch.eta)} in lane ${ch.lane}.`)
             : (ch.ok ? 'A lane is free. Tick teams as they arrive; they are Ready after warm-up.' : `Next safe start about ${hhmm(ch.eta)} (lane ${ch.lane}).`)}</div></div>
         <div class="row">${nx ? `${ch.ok ? `<button class="primary big" data-rel="${nx.team.id}" data-lane="${ch.lane}">Send to ${ch.lane}1</button>` : ''}
-          <button class="sm ghost" data-relforce="${nx.team.id}">Send anyway…</button>` : ''}</div>
+          <button class="sm ghost" data-relforce="${nx.team.id}">Send anyway…</button>
+          <button class="sm ghost" data-finish="${nx.team.id}">Finish…</button>` : ''}</div>
       </div>
-      ${released.length ? `<div class="mono" style="margin-top:10px;font-size:13px">Sent to start, not started yet: ${released.map((v) => `<b>${esc(v.team.name)}</b> → ${v.team.lane}1 <span class="${t - ts(v.team.called_at) > 3 * MIN ? 'red' : 'muted'}" data-ago="${v.team.called_at}"></span> <button class="sm ghost" data-act="${v.team.id}">Actions…</button>`).join(' · ')}</div>` : ''}
+      ${released.length ? `<div class="mono" style="margin-top:10px;font-size:13px">Sent to start, not started yet: ${released.map((v) => `<b>${esc(v.team.name)}</b> → ${v.team.lane}1 <span class="${t - ts(v.team.called_at) > 3 * MIN ? 'red' : 'muted'}" data-ago="${v.team.called_at}"></span> <button class="sm ghost" data-act="${v.team.id}">Actions…</button> <button class="sm ghost" data-finish="${v.team.id}">Finish…</button>`).join(' · ')}</div>` : ''}
       ${deskHtml}
       ${isToday && drift >= 10 ? `<div class="mono amber" style="margin-top:10px;font-size:13px;padding:8px;border:1px solid var(--amber);border-radius:8px">Running about ${drift} min behind the plan. Tell late teams by phone; their printed times stay as they are.</div>` : ''}
     </div>`;
@@ -416,10 +418,9 @@ export function renderRace(pane, c, mode = 'live') {
         ${s === 'warming' ? `<span class="mono muted" style="font-size:11px">ready ${hhmm(ts(v.team.arrived_at) + cfg.warmup_min * MIN)}</span>` : ''}
         ${['warming', 'ready', 'held', 'released'].includes(s) ? `<button class="sm" data-act="${v.team.id}">Actions…</button>` : ''}
         ${['racing', 'finished'].includes(s) ? `<button class="sm ghost" data-trim="${v.team.id}">Adjust time…</button>` : ''}
-        ${s === 'racing' ? `<button class="sm ghost" data-endrun="${v.team.id}">End run…</button>` : ''}
         ${s === 'racing' ? (v.openPause ? `<button class="sm" data-resume="${v.team.id}">Resume timer</button>` : `<button class="sm ghost" data-pausetimer="${v.team.id}">Pause timer</button>`) : ''}
         ${['expected', 'late'].includes(s) ? `<button class="sm ghost" data-act="${v.team.id}">Actions…</button>` : ''}
-        ${['expected', 'late', 'warming', 'ready', 'held', 'released'].includes(s) ? `<button class="sm ghost" data-manual="${v.team.id}">Enter result…</button>` : ''}</td>
+        ${['expected', 'late', 'warming', 'ready', 'held', 'released', 'racing'].includes(s) ? `<button class="sm ghost" data-finish="${v.team.id}">Finish…</button>` : ''}</td>
       <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
       <td class="num red">${penCell(v)}</td>
       <td class="num lime" data-tid="${v.team.id}" data-k="total"></td>
