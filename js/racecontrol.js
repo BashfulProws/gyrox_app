@@ -174,24 +174,39 @@ function qcBindOnce() {
   document.addEventListener('pointerdown', (e) => {
     const row = e.target.closest?.('.qc .qteam'); if (!row || e.target.closest('button') || drag) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    pend = { row, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
+    pend = { row, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' }; qcDrag = true;   // freeze re-renders from the first press, or the row under the pointer gets replaced
     if (!pend.mouse) pend.timer = setTimeout(() => { if (pend) { begin(pend.row, pend.x, pend.y); pend = null; } }, 250);
   });
   document.addEventListener('pointermove', (e) => {
-    if (pend) { const d = Math.hypot(e.clientX - pend.x, e.clientY - pend.y); if (pend.mouse && d > 4) { begin(pend.row, e.clientX, e.clientY); pend = null; } else if (!pend.mouse && d > 8) { clearTimeout(pend.timer); pend = null; } }
+    if (pend) { const d = Math.hypot(e.clientX - pend.x, e.clientY - pend.y); if (pend.mouse && d > 4) { begin(pend.row, e.clientX, e.clientY); pend = null; } else if (!pend.mouse && d > 8) { clearTimeout(pend.timer); pend = null; unfreeze(); } }
     if (!drag) return;
     const { g, row } = drag; g.style.left = e.clientX - drag.dx + 'px'; g.style.top = e.clientY - drag.dy + 'px';
-    const col = nearest(e.clientX, e.clientY); $$q('.qcol').forEach((c) => c.classList.toggle('over', c === col));
-    const list = $q('.qlist', col); const rows = $$q('.qteam', list).filter((r) => r !== row); let before = null;
-    for (const r of rows) { const b = r.getBoundingClientRect(); if (e.clientY < b.top + b.height / 2) { before = r; break; } }
+    drag.x = e.clientX; drag.y = e.clientY; edgeScroll(e.clientY);
+    place(e.clientX, e.clientY);
+  }, true);
+  // Where the dragged row goes. Uses each row's layout position (not its on-screen box) so the glide animation cannot make the order flip back and forth.
+  const place = (px, py) => {
+    if (!drag) return; const { row } = drag;
+    const col = nearest(px, py); $$q('.qcol').forEach((c) => c.classList.toggle('over', c === col));
+    const list = $q('.qlist', col); const lt = list.getBoundingClientRect().top; const rows = $$q('.qteam', list).filter((r) => r !== row); let before = null;
+    for (const r of rows) { const mid = lt + (r.offsetTop - list.offsetTop) + r.offsetHeight / 2; if (py < mid) { before = r; break; } }
     $q('.qempty', list)?.remove();
     if (row.parentElement !== list || row.nextElementSibling !== before) { const bf = rectsQ(); list.insertBefore(row, before); glide(bf, row); renumber(); }
-  }, true);
+  };
+  // Scroll the page while dragging near the top or bottom edge.
+  let scrollRaf = 0, scrollV = 0;
+  const stopScroll = () => { cancelAnimationFrame(scrollRaf); scrollRaf = 0; scrollV = 0; };
+  const edgeScroll = (y) => {
+    const m = 70, h = window.innerHeight; scrollV = y < m ? -Math.ceil((m - y) / 4) : y > h - m ? Math.ceil((y - (h - m)) / 4) : 0;
+    if (scrollV && !scrollRaf) { const step = () => { if (!drag || !scrollV) { scrollRaf = 0; return; } window.scrollBy(0, scrollV); place(drag.x, drag.y); scrollRaf = requestAnimationFrame(step); }; scrollRaf = requestAnimationFrame(step); }
+  };
   document.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });
   document.addEventListener('selectstart', (e) => { if (drag || pend) e.preventDefault(); });
+  const unfreeze = () => { if (drag || pend) return; qcDrag = false; if (qcDirty) { qcDirty = false; ctx.render(); } };
   const end = () => {
-    if (pend) { clearTimeout(pend.timer); pend = null; }
+    if (pend) { clearTimeout(pend.timer); pend = null; unfreeze(); }
     if (!drag) return;
+    stopScroll();
     const { row, g } = drag; drag = null; $$q('.qcol').forEach((c) => c.classList.remove('over'));
     const r = row.getBoundingClientRect(); g.classList.add('land'); g.style.left = r.left + 'px'; g.style.top = r.top + 'px';
     setTimeout(async () => {

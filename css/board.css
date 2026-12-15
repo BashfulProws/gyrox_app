@@ -233,3 +233,13 @@ body.board { overflow: hidden; height: 100vh; font-size: 1.4vw; }
 .wait-k { font-family: var(--display); font-style: italic; font-weight: 900; font-stretch: 125%; font-size: 4.2vw; color: var(--lime); line-height: 1; }
 .wait-v { font-size: 2.2vw; margin-top: 2.5vh; } .wait-v b { font-family: var(--mono); color: var(--lime); }
 .wait-s { font-family: var(--mono); font-size: 1.2vw; color: var(--muted); margin-top: 2vh; }
+
+/* Spotlight: chosen teams' results full-screen for a minute */
+#spot { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 4vw; background: radial-gradient(circle at 50% 55%, rgba(60,70,10,.97), rgba(11,11,12,.985) 60%); backdrop-filter: blur(14px); animation: cb-in .5s ease-out; }
+#spot .sp-in { display: flex; gap: 3vw; width: 100%; justify-content: center; flex-wrap: wrap; }
+#spot .sp-card { flex: 1 1 36vw; max-width: 46vw; text-align: center; border: 2px solid var(--lime); border-radius: 18px; padding: 4vh 2vw; background: rgba(0,0,0,.35); }
+#spot .sp-rank { font-family: var(--display); font-style: italic; font-weight: 900; font-size: clamp(32px, 5vw, 84px); color: var(--lime); }
+#spot .sp-name { font-family: var(--display); font-style: italic; font-weight: 900; font-size: clamp(30px, 4.6vw, 80px); line-height: 1; margin: 1vh 0; overflow-wrap: anywhere; }
+#spot .sp-mem { font-family: var(--mono); font-size: clamp(14px, 1.6vw, 28px); color: var(--muted); }
+#spot .sp-time { font-family: var(--mono); font-weight: 800; font-size: clamp(44px, 7.5vw, 130px); color: var(--lime); margin-top: 2vh; }
+#spot .sp-pen { font-family: var(--mono); font-size: clamp(13px, 1.5vw, 26px); color: var(--muted); }
