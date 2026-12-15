@@ -3,7 +3,7 @@
 // and closing gaps after a DNF or no-show. Nothing is sent from the app: the admin tells teams by phone.
 // ---------------------------------------------------------------------------
 import { sb, now, penCell, fmt, $, $$, esc, toast, errMsg, prompt2 } from './core.js';
-import { DEFAULT_CFG, cfgOf, calibrate, chooseLane, pickNext, deskState, laneOf, plannedReport, plannedStart, todayDay, hhmm, dayStart } from './sched.js';
+import { DEFAULT_CFG, cfgOf, calibrate, canRelease, preferredLane, chooseLane, pickNext, deskState, laneOf, plannedReport, plannedStart, todayDay, hhmm, dayStart } from './sched.js';
 
 const MIN = 60000;
 let ctx = null;          // { store, me, render, openTeam }
@@ -23,6 +23,7 @@ export function bindDayBar(pane, render) { $$('[data-lday]', pane).forEach((b) =
 export function liveDay(cfg, t) { const s = dayState.get(); return s === 'none' ? '—' : s === '1' || s === '2' ? s : (todayDay(cfg, t) || '1'); }
 let driver = localStorage.getItem('gyrox.rc.driver') !== '0'; // this screen runs auto-release
 const releasing = new Set();
+let qcDrag = false, qcDirty = false;
 
 export const extraTables = ['event_config', 'board_state'];
 
@@ -67,7 +68,7 @@ async function release(v, lane, auto = false) {
   if (releasing.has(v.team.id)) return;
   releasing.add(v.team.id);
   try {
-    await upd('teams', { called_at: iso(now()), lane, ...(v.team.hold ? { hold: false } : {}) }, { id: v.team.id, called_at: null }, `${v.team.name} → ${lane}1${auto ? ' (auto)' : ''}`);
+    await upd('teams', { called_at: iso(now()), lane, lane_pin: null, release_rank: null, ...(v.team.hold ? { hold: false } : {}) }, { id: v.team.id, called_at: null }, `${v.team.name} → ${lane}1${auto ? ' (auto)' : ''}`);
   } finally { releasing.delete(v.team.id); }
 }
 
@@ -76,7 +77,16 @@ async function release(v, lane, auto = false) {
 // ---------------------------------------------------------------------------
 export function startLoop(c) {
   ctx = c;
+  qcBindOnce();
   setInterval(loop, 5000);
+  keepAwake();
+}
+// Ask the browser not to dim or sleep this screen while it runs auto-release (works on https, where supported).
+let wakeLock = null;
+async function keepAwake() {
+  const get = async () => { try { if (driver && navigator.wakeLock && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch { /* not allowed: ignore */ } };
+  get();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) get(); });
 }
 
 async function loop() {
@@ -98,11 +108,135 @@ async function loop() {
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// QUEUE CONSOLE: waiting queue, lane A and lane B. Drag a team row to reorder it or into another lane.
+// A team dragged into a lane is pinned to it (lane_pin); the position is release_rank. Which team goes
+// when is still decided by the safe-start rule (canRelease) and the database guards.
+// ---------------------------------------------------------------------------
+const sizeOf = (v) => { const n = String(v.team.members || '').split(/,|\n|&|;|\band\b/i).map((x) => x.trim()).filter(Boolean).length; return v.team.size || (n === 2 || n === 3 ? n : null); };
+const rankSort = (a, b) => (a.team.release_rank ?? 1e9) - (b.team.release_rank ?? 1e9) || ((sizeOf(b) === 3) - (sizeOf(a) === 3));
+const memList = (v) => esc(String(v.team.members || '').split(/,|\n|;/).map((x) => x.trim()).filter(Boolean).join(', ') || 'no members listed');
+function qcRow(v, col, i, free, tt) {
+  const size = sizeOf(v);
+  const first = i === 0;
+  const mism = col !== 'wait' && size && size !== (col === 'A' ? 3 : 2) ? `<span class="chip amber">team of ${size} in ${col}</span>` : '';
+  let tag = '';
+  if (first) tag = col === 'wait' ? '' : (free[col] ? `<span class="chip cc">next → ${col}1</span>` : '<span class="chip amber">waiting for a safe start</span>');
+  return `<div class="qteam ${first ? 'first' : ''}" data-id="${v.team.id}"><span class="qrank">${i + 1}</span>
+    <div class="qsp"><b>${esc(v.team.name)}</b><small>${memList(v)}${v.team.report_at ? ' · reports ' + hhmm(ts(v.team.report_at)) : ''}</small></div>${mism}${tag}
+    <div class="qacts"><button class="sm hold" data-qhold="${v.team.id}">Hold</button><button class="sm qsend ${first && (col === 'wait' || free[col]) ? '' : 'no'}" data-qsend="${v.team.id}">Send now</button></div></div>`;
+}
+function consoleHtml(views, all, t, cfg, st, seg) {
+  const ready = views.filter((v) => st(v) === 'ready');
+  const free = { A: canRelease(all, 'A', t, cfg, seg), B: canRelease(all, 'B', t, cfg, seg) };
+  const fr = { A: free.A.ok, B: free.B.ok };
+  const wait = ready.filter((v) => !v.team.lane_pin).sort(rankSort);
+  const lq = { A: ready.filter((v) => v.team.lane_pin === 'A').sort(rankSort), B: ready.filter((v) => v.team.lane_pin === 'B').sort(rankSort) };
+  const locked = (L) => {
+    const racing = views.filter((v) => v.raceStart && !v.dq && v.status !== 'finished' && laneOf(v) === L);
+    const sent = views.filter((v) => st(v) === 'released' && v.team.lane === L);
+    return racing.map((v) => `<div class="qlock"><div class="qsp"><b>${esc(v.team.name)}</b> on course${v.current ? ' · ' + esc(v.current.post) : ''}</div><span class="chip">🔒 started</span></div>`).join('')
+      + sent.map((v) => `<div class="qlock"><div class="qsp"><b>${esc(v.team.name)}</b> sent to ${L}1, not started</div><button class="sm" data-qtake="${v.team.id}">Take back</button></div>`).join('');
+  };
+  const held = views.filter((v) => st(v) === 'held');
+  const arriving = views.filter((v) => ['expected', 'late', 'warming'].includes(st(v))).length;
+  const lanehint = (L) => (fr[L] ? `Lane ${L} is clear: the top team can go now.` : esc(free[L].reason ? `${free[L].reason}.` : 'Not clear yet.'));
+  const status = !driver ? '<span class="chip red">Auto-release OFF on this screen</span>' : ctx.store.connected ? '<span class="chip lime">Auto-release running on this screen</span>' : '<span class="chip amber">Reconnecting… auto-release paused</span>';
+  const col = (c, title, sub, list, hint, lockedHtml) => `<div class="qcol" data-c="${c}"><h3>${title} ${sub}</h3><div class="qhint">${hint}</div>${lockedHtml || ''}<div class="qlist" data-qlist="${c}">${list.map((v, i) => qcRow(v, c, i, fr, t)).join('') || '<div class="qempty">Drop a team here</div>'}</div></div>`;
+  return `<div class="panel qc"><div class="row between"><h2 class="display">Queue console</h2>${status}</div>
+    <div class="mono muted" style="font-size:12px;margin:4px 0 10px">Press and drag a team (on a phone, press and hold first) to reorder it or move it to another lane. ${arriving ? arriving + ' more still arriving or warming up. ' : ''}Teams already started cannot be moved.</div>
+    <div class="qgrid">
+      ${col('wait', 'Waiting queue', `<span class="chip">${wait.length}</span>`, wait, 'No lane chosen: the top team takes the first safe lane, its own size first.', '')}
+      ${col('A', 'Lane A', '<span class="chip">suits 3</span>', lq.A, lanehint('A'), locked('A'))}
+      ${col('B', 'Lane B', '<span class="chip">suits 2</span>', lq.B, lanehint('B'), locked('B'))}
+    </div>
+    ${held.length ? `<div class="qhold mono"><b>On hold</b> ${held.map((v) => `${esc(v.team.name)} <button class="sm" data-qunhold="${v.team.id}">Back in queue</button>`).join(' · ')}</div>` : ''}</div>`;
+}
+let qcInit = false;
+function qcBindOnce() {
+  if (qcInit) return; qcInit = true;
+  const $q = (sel, r = document) => r.querySelector(sel), $$q = (sel, r = document) => [...r.querySelectorAll(sel)];
+  let pend = null, drag = null;
+  const rectsQ = () => { const m = new Map(); $$q('.qteam').forEach((e) => m.set(e.dataset.id, e.getBoundingClientRect())); return m; };
+  const glide = (before, skip) => $$q('.qteam').forEach((el) => { if (el === skip) return; const b = before.get(el.dataset.id); if (!b) return; const a = el.getBoundingClientRect(); const dx = b.left - a.left, dy = b.top - a.top; if (dx || dy) el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
+  const nearest = (x, y) => { let best = null, bd = 1e9; for (const c of $$q('.qcol')) { const r = c.getBoundingClientRect(); const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0, dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0; const d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = c; } } return best; };
+  const renumber = () => $$q('.qcol').forEach((c) => $$q('.qteam', c).forEach((r, i) => { r.querySelector('.qrank').textContent = i + 1; r.classList.toggle('first', i === 0); }));
+  const begin = (row, x, y) => {
+    const r = row.getBoundingClientRect(), g = row.cloneNode(true);
+    g.classList.add('qghost'); g.style.width = r.width + 'px'; g.style.left = r.left + 'px'; g.style.top = r.top + 'px';
+    const c = row.closest('.qcol'); if (c) { const cs = getComputedStyle(c); g.style.setProperty('--cc', cs.getPropertyValue('--cc')); g.style.setProperty('--ccr', cs.getPropertyValue('--ccr')); }
+    document.body.append(g); row.classList.add('qph'); drag = { row, g, dx: x - r.left, dy: y - r.top }; qcDrag = true;
+    try { navigator.vibrate?.(12); } catch { /* ignore */ }
+  };
+  document.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest?.('.qc .qteam'); if (!row || e.target.closest('button') || drag) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pend = { row, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
+    if (!pend.mouse) pend.timer = setTimeout(() => { if (pend) { begin(pend.row, pend.x, pend.y); pend = null; } }, 250);
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (pend) { const d = Math.hypot(e.clientX - pend.x, e.clientY - pend.y); if (pend.mouse && d > 4) { begin(pend.row, e.clientX, e.clientY); pend = null; } else if (!pend.mouse && d > 8) { clearTimeout(pend.timer); pend = null; } }
+    if (!drag) return;
+    const { g, row } = drag; g.style.left = e.clientX - drag.dx + 'px'; g.style.top = e.clientY - drag.dy + 'px';
+    const col = nearest(e.clientX, e.clientY); $$q('.qcol').forEach((c) => c.classList.toggle('over', c === col));
+    const list = $q('.qlist', col); const rows = $$q('.qteam', list).filter((r) => r !== row); let before = null;
+    for (const r of rows) { const b = r.getBoundingClientRect(); if (e.clientY < b.top + b.height / 2) { before = r; break; } }
+    $q('.qempty', list)?.remove();
+    if (row.parentElement !== list || row.nextElementSibling !== before) { const bf = rectsQ(); list.insertBefore(row, before); glide(bf, row); renumber(); }
+  }, true);
+  document.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });
+  document.addEventListener('selectstart', (e) => { if (drag || pend) e.preventDefault(); });
+  const end = () => {
+    if (pend) { clearTimeout(pend.timer); pend = null; }
+    if (!drag) return;
+    const { row, g } = drag; drag = null; $$q('.qcol').forEach((c) => c.classList.remove('over'));
+    const r = row.getBoundingClientRect(); g.classList.add('land'); g.style.left = r.left + 'px'; g.style.top = r.top + 'px';
+    setTimeout(async () => {
+      g.remove();
+      const store = ctx.store;
+      const writes = [];
+      for (const c of ['wait', 'A', 'B']) {
+        $$q(`[data-qlist=${c}] .qteam`).forEach((el, i) => {
+          const tm = store.teams.get(el.dataset.id); if (!tm) return;
+          const pin = c === 'wait' ? null : c, rank = i + 1;
+          if ((tm.lane_pin || null) !== pin || Number(tm.release_rank) !== rank) writes.push(sb.from('teams').update({ lane_pin: pin, release_rank: rank }).eq('id', tm.id).is('called_at', null));
+        });
+      }
+      const res = await Promise.all(writes);
+      const bad = res.find((x) => x.error);
+      if (bad) toast(errMsg(bad.error), true); else if (writes.length) toast('Queue saved');
+      qcDrag = false; qcDirty = false;
+      await ctx.store.loadAll().catch(() => {}); ctx.render();
+    }, 230);
+  };
+  document.addEventListener('pointerup', end, true); document.addEventListener('pointercancel', end, true);
+  // buttons
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest?.('.qc button'); if (!b) return;
+    const store = ctx.store, t = now(), cfg = cfgOf(store), all = store.views(t), seg = calibrate(all);
+    const byId = (id) => all.find((v) => v.team.id === id);
+    if (b.dataset.qhold) { const v = byId(b.dataset.qhold); return upd('teams', { hold: true, lane_pin: null, release_rank: null }, { id: b.dataset.qhold, called_at: null }, `${v?.team.name || 'Team'} on hold`); }
+    if (b.dataset.qunhold) return upd('teams', { hold: false }, { id: b.dataset.qunhold }, 'Back in the queue');
+    if (b.dataset.qtake) return upd('teams', { called_at: null, lane: null }, { id: b.dataset.qtake }, 'Taken back');
+    if (b.dataset.qsend) {
+      const v = byId(b.dataset.qsend); if (!v) return;
+      const L = v.team.lane_pin || ((c) => c.lane)(chooseLane(all, t, cfg, seg));
+      const own = preferredLane(sizeOf(v));
+      const lane = v.team.lane_pin || (own && canRelease(all, own, t, cfg, seg).ok ? own : L);
+      const ok = canRelease(all, lane, t, cfg, seg);
+      if (!ok.ok && !confirm(`${ok.reason || 'Lane ' + lane + ' is not clear yet'}. Send ${v.team.name} to ${lane}1 anyway?`)) return;
+      release(v, lane);
+    }
+  });
+}
+
 // ---------------------------------------------------------------------------
 // The tab
 // ---------------------------------------------------------------------------
 export function renderRace(pane, c, mode = 'live') {
   ctx = { ...ctx, ...c };
+  if (qcDrag && mode === 'live') { qcDirty = true; return; }   // never rebuild the page under a drag
   const { store } = ctx;
   const t = now();
   const cfg = cfgOf(store);
@@ -214,7 +348,7 @@ export function renderRace(pane, c, mode = 'live') {
       <div class="row"><button data-plan="1">Plan Day 1 report times</button><button data-plan="2">Plan Day 2 report times</button></div></div>
     <div class="panel plain"><h3 class="display">Timing</h3>${settings}</div>`;
 
-  pane.innerHTML = mode === 'teams' ? teamsHtml : mode === 'setup' ? setupHtml : `${nextHtml}`;
+  pane.innerHTML = mode === 'teams' ? teamsHtml : mode === 'setup' ? setupHtml : `${nextHtml}${concrete ? consoleHtml(views, all, t, cfg, st, seg) : ''}`;
 
   const store_ = store;
   bindDayBar(pane, () => ctx.render());
@@ -298,7 +432,7 @@ export function renderRace(pane, c, mode = 'live') {
     } else if (r.act === 'sendA' || r.act === 'sendB') release(v, r.act.slice(-1));
     else if (r.act === 'chlane') upd('teams', { lane: L === 'A' ? 'B' : 'A' }, { id }, `${v.team.name} → ${L === 'A' ? 'B' : 'A'}1`);
     else if (r.act === 'takeback') upd('teams', { called_at: null, lane: null }, { id }, 'Undone');
-    else if (r.act === 'hold') upd('teams', { hold: true, called_at: null, lane: null }, { id }, `${v.team.name} on hold`);
+    else if (r.act === 'hold') upd('teams', { hold: true, called_at: null, lane: null, lane_pin: null, release_rank: null }, { id }, `${v.team.name} on hold`);
     else if (r.act === 'unhold') upd('teams', { hold: false }, { id }, `${v.team.name} back in the queue`);
   }));
   $$('[data-setday]', pane).forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); upd('teams', { day: +b.dataset.d }, { id: b.dataset.setday }, `Moved to Day ${b.dataset.d}`); }));

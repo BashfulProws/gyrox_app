@@ -187,15 +187,23 @@ export function chooseLane(views, t = now(), cfg, seg = SEG0) {
 // no team of its own size waiting takes the other size. Returns { team, lane, ok, reason, eta }.
 export function pickNext(ready, allViews, t, cfg, seg = SEG0) {
   if (!ready.length) return { team: null, ...chooseLane(allViews, t, cfg, seg) };
-  const order = [...ready].sort((a, b) => (teamSize(b.team) === 3) - (teamSize(a.team) === 3));
+  // Order: teams you dragged into place (release_rank) first, in that order; the rest by the usual rule (3s first).
+  const order = [...ready].sort((a, b) => (a.team.release_rank ?? 1e9) - (b.team.release_rank ?? 1e9) || (teamSize(b.team) === 3) - (teamSize(a.team) === 3));
   const free = ['B', 'A'].map((L) => canRelease(allViews, L, t, cfg, seg)).filter((r) => r.ok);
   const fits = (v, L) => !preferredLane(teamSize(v.team)) || preferredLane(teamSize(v.team)) === L;
-  // First choice: a free lane and a waiting team of its own size. Then spill into any free lane.
-  for (const r of free) { const mine = order.find((v) => fits(v, r.lane)); if (mine) return { team: mine, ...r }; }
-  if (free.length) return { team: order[0], ...free[0] };
+  // A team dragged into a lane (lane_pin) only ever goes to that lane; each free lane takes the first team pinned to it.
+  for (const r of free) { const pinned = order.find((v) => v.team.lane_pin === r.lane); if (pinned) return { team: pinned, ...r }; }
+  const loose = order.filter((v) => !v.team.lane_pin);
+  // A team you dragged to the top of the waiting queue goes first, into its own lane if free, else any free lane.
+  const top = loose[0];
+  if (top && top.team.release_rank != null && free.length) { const own = preferredLane(teamSize(top.team)); return { team: top, ...(free.find((x) => x.lane === own) || free[0]) }; }
+  // Otherwise an unpinned team of the lane's own size, then spill into any free lane.
+  for (const r of free) { const mine = loose.find((v) => fits(v, r.lane)); if (mine) return { team: mine, ...r }; }
+  if (free.length && loose.length) return { team: loose[0], ...free[0] };
   const ch = chooseLane(allViews, t, cfg, seg);
-  const mine = order.find((v) => !preferredLane(teamSize(v.team)) || preferredLane(teamSize(v.team)) === ch.lane);
-  return { team: mine || order[0], ...ch };
+  if (free.length) return { team: null, ...ch };   // a lane is free but only teams pinned to the busy lane are waiting
+  const mine = order.find((v) => v.team.lane_pin === ch.lane) || loose.find((v) => fits(v, ch.lane)) || loose[0] || order[0];
+  return { team: mine, ...ch };
 }
 
 // Close the gap after a DNF, no-show or early finish: re-pack the later report times of ONE day.
