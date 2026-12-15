@@ -422,7 +422,7 @@ body.calm .v1-code { font-stretch: 100%; }
 .wave-t .slot-h .slot-m { font-family: var(--mono); font-size: 13px; color: var(--muted); }
 .wave-t .slot-h .slot-m b { color: var(--text); }
 .wave-t .slot-r td:first-child { box-shadow: inset 5px 0 0 var(--wc); }
-.wave-t .w0 { --wc: var(--lime); } .wave-t .w1 { --wc: #26e08a; } .wave-t .w2 { --wc: #ffb020; }
+.wave-t .w0 { --wc: var(--lime); } .wave-t .w1 { --wc: var(--lime); } .wave-t .w2 { --wc: #ffb020; }
 .wave-t .mem { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 1px 7px; margin-left: 6px; white-space: nowrap; font-weight: 400; }
 @media (max-width: 720px) {
   .desk-t .slot-h td { display: block; padding: 16px 0 8px; grid-column: 1 / -1; }
