@@ -127,7 +127,7 @@ function qcRow(v, col, i, free, tt, cfg, firstId) {
   else if (first) tag = col === 'wait' ? '' : (free[col] ? `<span class="chip cc">next → ${col}1</span>` : '<span class="chip amber">waiting for a safe start</span>');
   return `<div class="qteam ${first ? 'first' : ''}" data-id="${v.team.id}"><span class="qrank">${i + 1}</span>
     <div class="qsp"><b>${esc(v.team.name)}</b><small>${memList(v)}${v.team.report_at ? ' · reports ' + hhmm(ts(v.team.report_at)) : ''}</small></div>${mism}${tag}
-    <div class="qacts"><button class="sm hold" data-qhold="${v.team.id}">Hold</button><button class="sm qsend ${first && (col === 'wait' || free[col]) ? '' : 'no'}" ${warm ? 'data-warm="1" ' : ''}data-qsend="${v.team.id}">Send now</button></div></div>`;
+    <div class="qacts"><button class="sm hold" data-qhold="${v.team.id}">Hold</button><button class="sm ghost" data-manual="${v.team.id}">Enter result…</button><button class="sm qsend ${first && (col === 'wait' || free[col]) ? '' : 'no'}" ${warm ? 'data-warm="1" ' : ''}data-qsend="${v.team.id}">Send now</button></div></div>`;
 }
 function consoleHtml(views, all, t, cfg, st, seg) {
   const ready = views.filter((v) => ['ready', 'warming'].includes(st(v)));   // warming teams are listed (and can be ordered) but never auto-released
@@ -288,9 +288,45 @@ function endRunBind() {
   }, true);
 }
 
+// Enter result: for a team timed by hand. Takes the final time and finishes the team as of now: the time is spread over the
+// 8 stations equally, so the leaderboard total is exactly what was typed. Works for a team that has not started yet.
+let manualBound = false;
+function parseTime(x) {
+  const m = String(x || '').trim().replace(',', '.').match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const sec = (m[1] ? Number(m[1]) * 60 : 0) + Number(m[2]);
+  return sec >= 60 && sec <= 3 * 3600 ? sec : null;
+}
+function manualBind() {
+  if (manualBound) return; manualBound = true;
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest?.('[data-manual]'); if (!b) return;
+    e.stopPropagation();
+    const store = ctx.store, t = now();
+    const v = store.views(t).find((x) => x.team.id === b.dataset.manual);
+    if (!v || v.raceStart || v.dq || v.team.no_show) return toast('This team has already started or is out', true);
+    const lane0 = v.team.lane || v.team.lane_pin || preferredLane(sizeOf(v)) || 'A';
+    const r = await prompt2({ title: `Enter the result for ${v.team.name}`, fields: [
+      { name: 'time', label: 'Final time, like 26:35 (minutes:seconds). Include any penalties.', value: '' },
+      { name: 'lane', label: 'Lane they ran in', type: 'select', options: [['A', 'Lane A'], ['B', 'Lane B']], value: lane0 }], submit: 'Finish team' });
+    if (!r) return;
+    const sec = parseTime(r.time);
+    if (!sec) return toast('Type the time as minutes:seconds, like 26:35', true);
+    const L = r.lane === 'B' ? 'B' : 'A';
+    const { data: ses } = await sb.auth.getSession(); const uid = ses?.session?.user?.id;
+    const total = Math.round(sec * 1000), end = t, step = total / 8;
+    const rows = [];
+    for (let n = 1; n <= 8; n++) rows.push({ team_id: v.team.id, seq: n, post: n % 2 ? `${L}${(n + 1) / 2}` : `${L}R${n / 2}`, started_at: iso(end - total + (n - 1) * step), ended_at: iso(end - total + n * step), started_by: uid, ended_by: uid });
+    const { error } = await sb.from('segments').insert(rows);
+    if (error) return toast(errMsg(error), true);
+    toast(`${v.team.name} finished: ${r.time}`);
+    await store.loadAll().catch(() => {}); ctx.render?.();
+  }, true);
+}
+
 export function renderRace(pane, c, mode = 'live') {
   ctx = { ...ctx, ...c };
-  endRunBind();
+  endRunBind(); manualBind();
   if (qcDrag && mode === 'live') { qcDirty = true; return; }   // never rebuild the page under a drag
   const { store } = ctx;
   const t = now();
@@ -382,7 +418,8 @@ export function renderRace(pane, c, mode = 'live') {
         ${['racing', 'finished'].includes(s) ? `<button class="sm ghost" data-trim="${v.team.id}">Adjust time…</button>` : ''}
         ${s === 'racing' ? `<button class="sm ghost" data-endrun="${v.team.id}">End run…</button>` : ''}
         ${s === 'racing' ? (v.openPause ? `<button class="sm" data-resume="${v.team.id}">Resume timer</button>` : `<button class="sm ghost" data-pausetimer="${v.team.id}">Pause timer</button>`) : ''}
-        ${['expected', 'late'].includes(s) ? `<button class="sm ghost" data-act="${v.team.id}">Actions…</button>` : ''}</td>
+        ${['expected', 'late'].includes(s) ? `<button class="sm ghost" data-act="${v.team.id}">Actions…</button>` : ''}
+        ${['expected', 'late', 'warming', 'ready', 'held', 'released'].includes(s) ? `<button class="sm ghost" data-manual="${v.team.id}">Enter result…</button>` : ''}</td>
       <td class="num" data-tid="${v.team.id}" data-k="parent"></td>
       <td class="num red">${penCell(v)}</td>
       <td class="num lime" data-tid="${v.team.id}" data-k="total"></td>
